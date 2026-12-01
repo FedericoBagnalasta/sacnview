@@ -1,0 +1,763 @@
+// Packet-level tests of the sACN transmit engine (CStreamServer / sACNSentUniverse).
+//
+// Each test starts one or more sources that unicast to the loopback interface, captures the
+// datagrams with plain UDP sockets and checks them with an independent E1.31 parser.
+// They cover the features added by this fork (see docs/universe-synchronization.md and
+// docs/priority-mode-runtime.md):
+//   - Universe Synchronization TX (sync after data, one stream per address and destination)
+//   - Force_Synchronization option bit
+//   - Per-Source <-> Per-Address (0xDD) switch while sending, including the handover
+//   - stopSending() regressions
+//
+// Timing tolerances are deliberately wide: CI runners have irregular scheduling.
+// The capture sockets bind 127.0.0.1:5568 and 127.0.0.2:5568; another program receiving sACN
+// unicast on loopback (e.g. a running sACNView) can steal datagrams and make tests fail.
+
+#include "gtest/gtest.h"
+
+#include <QCoreApplication>
+#include <QElapsedTimer>
+#include <QEventLoop>
+#include <QNetworkDatagram>
+#include <QNetworkInterface>
+#include <QUdpSocket>
+#include <QMap>
+
+#include <algorithm>
+#include <array>
+#include <cstring>
+#include <functional>
+#include <map>
+#include <memory>
+#include <optional>
+#include <vector>
+
+#include "preferences.h"
+#include "sacn/sacnsender.h"
+#include "sacn/streamcommon.h"
+
+namespace
+{
+
+    // ---------------------------------------------------------------------------------------
+    // Independent E1.31 parser (does not reuse the packing helpers of the code under test)
+    // ---------------------------------------------------------------------------------------
+
+    quint16 be16(const QByteArray & d, int offset)
+    {
+        return static_cast<quint16>((static_cast<quint8>(d[offset]) << 8) | static_cast<quint8>(d[offset + 1]));
+    }
+
+    quint32 be32(const QByteArray & d, int offset)
+    {
+        return (static_cast<quint32>(be16(d, offset)) << 16) | be16(d, offset + 2);
+    }
+
+    struct Packet
+    {
+        qint64 t = 0; // ms since the capture started
+        QHostAddress dest; // capture socket that received it
+        bool isData = false;
+        bool isSync = false;
+        int length = 0;
+        QByteArray cid; // 16 raw bytes
+        quint8 sequence = 0;
+        // Data packets
+        quint8 priority = 0;
+        quint16 syncAddress = 0; // also set for sync packets
+        quint8 options = 0;
+        quint16 universe = 0;
+        quint8 startCode = 0;
+        QByteArray payload;
+
+        bool terminated() const { return options & STREAM_TERMINATED_OPTION; }
+        bool forceSync() const { return options & FORCE_SYCHRONIZATION_OPTION; }
+        bool isDmx() const { return isData && startCode == STARTCODE_DMX; }
+        bool isPap() const { return isData && startCode == STARTCODE_PRIORITY; }
+    };
+
+    std::optional<Packet> parsePacket(const QByteArray & d, const QHostAddress & dest, qint64 t)
+    {
+        static const QByteArray acnId("ASC-E1.17\0\0\0", 12);
+        if (d.size() < 44) return std::nullopt;
+        if (be16(d, 0) != 0x0010 || d.mid(4, 12) != acnId) return std::nullopt;
+
+        Packet p;
+        p.t = t;
+        p.dest = dest;
+        p.length = static_cast<int>(d.size());
+        p.cid = d.mid(22, 16);
+
+        const quint32 rootVector = be32(d, 18);
+        const quint32 framingVector = be32(d, 40);
+
+        if (rootVector == VECTOR_ROOT_E131_DATA && framingVector == VECTOR_E131_DATA_PACKET && d.size() >= 126)
+        {
+            p.isData = true;
+            p.priority = static_cast<quint8>(d[108]);
+            p.syncAddress = be16(d, 109);
+            p.sequence = static_cast<quint8>(d[111]);
+            p.options = static_cast<quint8>(d[112]);
+            p.universe = be16(d, 113);
+            const int propertyCount = be16(d, 123); // includes the start code
+            p.startCode = static_cast<quint8>(d[125]);
+            p.payload = d.mid(126, std::max(0, propertyCount - 1));
+            return p;
+        }
+        if (rootVector == VECTOR_ROOT_E131_EXTENDED && framingVector == VECTOR_E131_EXTENDED_SYNCHRONIZATION)
+        {
+            p.isSync = true;
+            p.sequence = static_cast<quint8>(d[44]);
+            if (d.size() >= 47) p.syncAddress = be16(d, 45);
+            return p;
+        }
+        return std::nullopt; // discovery or other packets: ignored
+    }
+
+    QByteArray rawCid(sACNSentUniverse & source)
+    {
+        QByteArray buf(16, '\0');
+        source.cid().Pack(reinterpret_cast<quint8 *>(buf.data()));
+        return buf;
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Capture
+    // ---------------------------------------------------------------------------------------
+
+    const QHostAddress kLoopback1(QStringLiteral("127.0.0.1"));
+    const QHostAddress kLoopback2(QStringLiteral("127.0.0.2"));
+
+    class Capture
+    {
+    public:
+
+        explicit Capture(const std::vector<QHostAddress> & addresses)
+        {
+            m_clock.start();
+            for (const auto & address : addresses)
+            {
+                auto socket = std::make_unique<QUdpSocket>();
+                if (socket->bind(address, STREAM_IP_PORT, QUdpSocket::ShareAddress | QUdpSocket::ReuseAddressHint))
+                    m_sockets.emplace_back(address, std::move(socket));
+                else
+                    m_errors[address.toString()] = QStringLiteral("bind %1:%2 failed: %3")
+                                                       .arg(address.toString())
+                                                       .arg(STREAM_IP_PORT)
+                                                       .arg(socket->errorString());
+            }
+        }
+
+        // Empty if the capture socket for address is bound
+        QString error(const QHostAddress & address) const { return m_errors.value(address.toString()); }
+        qint64 now() const { return m_clock.elapsed(); }
+
+        // Process events (QTimers of the sources) and collect datagrams for ms milliseconds
+        void pump(int ms)
+        {
+            QElapsedTimer t;
+            t.start();
+            do
+            {
+                QCoreApplication::processEvents(QEventLoop::AllEvents, 2);
+                if (!m_sockets.empty()) m_sockets.front().second->waitForReadyRead(2);
+                readAll();
+            } while (t.elapsed() < ms);
+        }
+
+        // Discard what is pending and what was captured so far
+        void reset()
+        {
+            pump(50);
+            m_packets.clear();
+        }
+
+        const std::vector<Packet> & packets() const { return m_packets; }
+
+        std::vector<Packet> select(const std::function<bool(const Packet &)> & pred) const
+        {
+            std::vector<Packet> out;
+            std::copy_if(m_packets.begin(), m_packets.end(), std::back_inserter(out), pred);
+            return out;
+        }
+
+    private:
+
+        void readAll()
+        {
+            for (auto & [address, socket] : m_sockets)
+            {
+                while (socket->hasPendingDatagrams())
+                {
+                    const QNetworkDatagram datagram = socket->receiveDatagram();
+                    if (auto p = parsePacket(datagram.data(), address, m_clock.elapsed())) m_packets.push_back(*p);
+                }
+            }
+        }
+
+        QElapsedTimer m_clock;
+        std::vector<std::pair<QHostAddress, std::unique_ptr<QUdpSocket>>> m_sockets;
+        std::vector<Packet> m_packets;
+        QMap<QString, QString> m_errors;
+    };
+
+    // ---------------------------------------------------------------------------------------
+    // Helpers
+    // ---------------------------------------------------------------------------------------
+
+    std::array<quint8, MAX_DMX_ADDRESS> papPattern(quint8 first, quint8 rest)
+    {
+        std::array<quint8, MAX_DMX_ADDRESS> values;
+        values.fill(rest);
+        std::fill(values.begin(), values.begin() + 10, first);
+        return values;
+    }
+
+    bool payloadEqual(const Packet & p, const std::array<quint8, MAX_DMX_ADDRESS> & values)
+    {
+        return p.payload.size() == MAX_DMX_ADDRESS && std::memcmp(p.payload.constData(), values.data(), MAX_DMX_ADDRESS) == 0;
+    }
+
+    bool payloadFlat(const Packet & p, quint8 value)
+    {
+        return !p.payload.isEmpty()
+            && std::all_of(p.payload.begin(), p.payload.end(), [value](char c) { return static_cast<quint8>(c) == value; });
+    }
+
+    // A packet sent just before a change can be read just after it (the buffers are also
+    // written while the transmit thread runs): within kSettleMs of a change both the old and
+    // the new content are accepted
+    constexpr qint64 kSettleMs = 50;
+
+    // A packet matching pred arrives within withinMs of time t
+    bool arrivesSoon(
+        const std::vector<Packet> & packets,
+        qint64 t,
+        const std::function<bool(const Packet &)> & pred,
+        qint64 withinMs = 300)
+    {
+        return std::any_of(
+            packets.begin(),
+            packets.end(),
+            [&](const Packet & p) { return p.t >= t && p.t < t + withinMs && pred(p); });
+    }
+
+    // Largest interval between consecutive packets, also counting the edges of [from, to]
+    qint64 maxGap(const std::vector<Packet> & packets, qint64 from, qint64 to)
+    {
+        qint64 last = from;
+        qint64 gap = 0;
+        for (const auto & p : packets)
+        {
+            if (p.t < from || p.t > to) continue;
+            gap = std::max(gap, p.t - last);
+            last = p.t;
+        }
+        return std::max(gap, to - last);
+    }
+
+    // Sequence numbers +1 per packet (mod 256), whatever the start code
+    void expectContinuousSequence(const std::vector<Packet> & packets)
+    {
+        for (size_t i = 1; i < packets.size(); ++i)
+        {
+            EXPECT_EQ(static_cast<quint8>(packets[i - 1].sequence + 1), packets[i].sequence)
+                << "sequence jump at packet " << i << " (t=" << packets[i].t << " ms)";
+        }
+    }
+
+} // namespace
+
+// -------------------------------------------------------------------------------------------
+// Fixture
+// -------------------------------------------------------------------------------------------
+
+class SenderPackets : public ::testing::Test
+{
+protected:
+
+    static void SetUpTestSuite()
+    {
+        // The CStreamServer singleton binds its socket to the preferred interface when it is
+        // first used: select loopback before any source starts
+        for (const auto & iface : QNetworkInterface::allInterfaces())
+        {
+            if (iface.flags().testFlag(QNetworkInterface::IsLoopBack) && iface.flags().testFlag(QNetworkInterface::IsUp))
+            {
+                Preferences::Instance().setNetworkInterface(iface);
+                s_loopback = true;
+                break;
+            }
+        }
+        Preferences::Instance().SetNumSecondsOfSacn(0); // no transmit timeout
+    }
+
+    void SetUp() override
+    {
+        if (!s_loopback) GTEST_SKIP() << "No loopback network interface";
+        m_capture = std::make_unique<Capture>(std::vector<QHostAddress>{kLoopback1, kLoopback2});
+        ASSERT_TRUE(m_capture->error(kLoopback1).isEmpty()) << m_capture->error(kLoopback1).toStdString();
+        m_capture->reset();
+    }
+
+    void TearDown() override
+    {
+        // Let the Stream_Terminated packets of this test go out before the next one
+        for (auto & s : m_sources)
+            if (s->isSending()) s->stopSending();
+        if (m_capture && !m_sources.empty()) m_capture->pump(300);
+        m_sources.clear();
+    }
+
+    sACNSentUniverse & makeSource(
+        quint16 universe,
+        quint16 syncAddress = NOT_SYNCHRONIZED_VALUE,
+        const QHostAddress & destination = kLoopback1)
+    {
+        auto source = std::make_unique<sACNSentUniverse>(universe);
+        source->setName(QStringLiteral("unit test %1").arg(universe));
+        source->setUnicastAddress(destination);
+        source->setSynchronization(syncAddress);
+        m_sources.push_back(std::move(source));
+        return *m_sources.back();
+    }
+
+    std::vector<Packet> dataOf(sACNSentUniverse & source, std::optional<quint8> startCode = std::nullopt) const
+    {
+        const QByteArray cid = rawCid(source);
+        return m_capture->select(
+            [&](const Packet & p) { return p.isData && p.cid == cid && (!startCode || p.startCode == *startCode); });
+    }
+
+    std::vector<Packet> syncsOf(quint16 syncAddress, const QHostAddress & dest = kLoopback1) const
+    {
+        return m_capture->select(
+            [&](const Packet & p) { return p.isSync && p.syncAddress == syncAddress && p.dest == dest; });
+    }
+
+    static inline bool s_loopback = false;
+    std::unique_ptr<Capture> m_capture;
+    std::vector<std::unique_ptr<sACNSentUniverse>> m_sources;
+};
+
+// -------------------------------------------------------------------------------------------
+// Universe Synchronization TX
+// -------------------------------------------------------------------------------------------
+
+// Sync packets follow the data of their group; non-synchronized universes carry address 0
+TEST_F(SenderPackets, SyncPacketFollowsGroupData)
+{
+    constexpr quint16 kSync = 1100;
+    auto & u1 = makeSource(3101, kSync);
+    auto & u2 = makeSource(3102, kSync);
+    auto & u3 = makeSource(3103);
+    u1.startSending();
+    u2.startSending();
+    u3.startSending();
+
+    m_capture->pump(1000); // let the group align on the keep-alive
+    m_capture->reset();
+
+    // Explicit types: setLevel(0, 77) would pick setLevel(const quint8 * data = nullptr, int len)
+    u1.setLevel(quint16(0), quint8(77)); // only universe 1 changes
+    m_capture->pump(2500);
+
+    const auto syncs = syncsOf(kSync);
+    ASSERT_GE(syncs.size(), 3u);
+    for (const auto & s : syncs) EXPECT_EQ(49, s.length) << "sync packet length";
+
+    // Between two consecutive sync packets both universes of the group have sent data
+    const QByteArray cid1 = rawCid(u1), cid2 = rawCid(u2);
+    const auto & all = m_capture->packets();
+    qint64 previousSyncIndex = -1;
+    int checkedGroups = 0;
+    for (size_t i = 0; i < all.size(); ++i)
+    {
+        if (!(all[i].isSync && all[i].syncAddress == kSync && all[i].dest == kLoopback1)) continue;
+        if (previousSyncIndex >= 0)
+        {
+            bool has1 = false, has2 = false;
+            for (size_t j = static_cast<size_t>(previousSyncIndex) + 1; j < i; ++j)
+            {
+                has1 |= all[j].isData && all[j].cid == cid1;
+                has2 |= all[j].isData && all[j].cid == cid2;
+            }
+            EXPECT_TRUE(has1 && has2) << "sync at t=" << all[i].t << " ms without data of both universes";
+            ++checkedGroups;
+        }
+        previousSyncIndex = static_cast<qint64>(i);
+    }
+    EXPECT_GE(checkedGroups, 2);
+
+    // The changed level of universe 1 went out (and universe 2 with it, checked above)
+    const auto d1 = dataOf(u1, STARTCODE_DMX);
+    ASSERT_FALSE(d1.empty());
+    EXPECT_TRUE(std::any_of(d1.begin(), d1.end(), [](const Packet & p) { return static_cast<quint8>(p.payload[0]) == 77; }));
+
+    for (const auto & p : d1) EXPECT_EQ(kSync, p.syncAddress);
+    for (const auto & p : dataOf(u2, STARTCODE_DMX)) EXPECT_EQ(kSync, p.syncAddress);
+    const auto d3 = dataOf(u3, STARTCODE_DMX);
+    ASSERT_FALSE(d3.empty());
+    for (const auto & p : d3) EXPECT_EQ(NOT_SYNCHRONIZED_VALUE, p.syncAddress);
+    EXPECT_TRUE(syncsOf(NOT_SYNCHRONIZED_VALUE).empty());
+}
+
+// Turning sync off for one universe while sending: address 0 in its packets, the group goes on
+TEST_F(SenderPackets, SyncOffDuringTransmission)
+{
+    constexpr quint16 kSync = 1200;
+    auto & u1 = makeSource(3201, kSync);
+    auto & u2 = makeSource(3202, kSync);
+    u1.startSending();
+    u2.startSending();
+    m_capture->pump(500);
+
+    u2.setSynchronization(NOT_SYNCHRONIZED_VALUE);
+    m_capture->pump(100);
+    m_capture->reset();
+    m_capture->pump(2000);
+
+    const auto d2 = dataOf(u2, STARTCODE_DMX);
+    ASSERT_FALSE(d2.empty());
+    for (const auto & p : d2) EXPECT_EQ(NOT_SYNCHRONIZED_VALUE, p.syncAddress);
+    for (const auto & p : dataOf(u1, STARTCODE_DMX)) EXPECT_EQ(kSync, p.syncAddress);
+    EXPECT_GE(syncsOf(kSync).size(), 2u);
+}
+
+// One sync stream per (address, destination), shared by all the sources, with its own CID
+TEST_F(SenderPackets, OneSyncStreamPerAddressAndDestination)
+{
+    if (!m_capture->error(kLoopback2).isEmpty()) GTEST_SKIP() << m_capture->error(kLoopback2).toStdString();
+    constexpr quint16 kSyncA = 1300;
+    constexpr quint16 kSyncB = 1400;
+    auto & u1 = makeSource(3301, kSyncA);
+    auto & u2 = makeSource(3302, kSyncA);
+    auto & u3 = makeSource(3303, kSyncA);
+    auto & u4 = makeSource(3304, kSyncB);
+    auto & u5 = makeSource(3305);
+    auto & u6 = makeSource(3306, kSyncA, kLoopback2);
+    for (auto * s : {&u1, &u2, &u3, &u4, &u5, &u6}) s->startSending();
+
+    m_capture->pump(1000);
+    m_capture->reset();
+    m_capture->pump(2500);
+
+    const auto syncA1 = syncsOf(kSyncA, kLoopback1);
+    const auto syncA2 = syncsOf(kSyncA, kLoopback2);
+    const auto syncB1 = syncsOf(kSyncB, kLoopback1);
+    ASSERT_GE(syncA1.size(), 2u);
+    EXPECT_GE(syncA2.size(), 2u);
+    EXPECT_GE(syncB1.size(), 2u);
+
+    // Never two sync packets for the same address in the same run of sync packets (one per tick).
+    // With one stream per source there were three in a row (u1, u2, u3).
+    {
+        int run = 0;
+        for (const auto & p : m_capture->packets())
+        {
+            if (p.dest != kLoopback1) continue;
+            if (p.isData)
+                run = 0;
+            else if (p.isSync && p.syncAddress == kSyncA)
+                EXPECT_LE(++run, 1) << "duplicate sync " << kSyncA << " at t=" << p.t << " ms";
+        }
+    }
+
+    // A single CID for every sync stream, different from the data sources
+    const QByteArray syncCid = syncA1.front().cid;
+    for (const auto * list : {&syncA1, &syncA2, &syncB1})
+        for (const auto & p : *list) EXPECT_EQ(syncCid, p.cid);
+    for (auto * s : {&u1, &u2, &u3, &u4, &u5, &u6}) EXPECT_NE(syncCid, rawCid(*s));
+
+    // Sequence +1 per packet in each stream
+    expectContinuousSequence(syncA1);
+    expectContinuousSequence(syncA2);
+    expectContinuousSequence(syncB1);
+
+    // Stopping a source does not restart the stream
+    const quint8 lastSequence = syncA1.back().sequence;
+    u1.stopSending();
+    m_capture->reset();
+    m_capture->pump(2000);
+    const auto after = syncsOf(kSyncA, kLoopback1);
+    ASSERT_FALSE(after.empty());
+    EXPECT_EQ(syncCid, after.front().cid);
+    EXPECT_NE(0, static_cast<quint8>(after.front().sequence - lastSequence)) << "sequence restarted";
+    EXPECT_LT(static_cast<quint8>(after.front().sequence - lastSequence), 20) << "sequence restarted";
+    expectContinuousSequence(after);
+}
+
+// Force_Synchronization: only in synchronized 0x00 packets, follows the command while sending
+TEST_F(SenderPackets, ForceSynchronizationBit)
+{
+    constexpr quint16 kSync = 1500;
+    auto & u10 = makeSource(3310, kSync);
+    auto & u11 = makeSource(3311);
+    auto & u12 = makeSource(3312, kSync);
+
+    auto pap = papPattern(150, 100);
+    u10.setPerChannelPriorities(pap.data());
+    u10.setPriorityMode(PriorityMode::PER_ADDRESS);
+    u10.setForceSync(true);
+    u11.setForceSync(true);
+    for (auto * s : {&u10, &u11, &u12}) s->startSending();
+
+    m_capture->pump(1500);
+
+    const auto dmx10 = dataOf(u10, STARTCODE_DMX);
+    const auto pap10 = dataOf(u10, STARTCODE_PRIORITY);
+    ASSERT_FALSE(dmx10.empty());
+    ASSERT_FALSE(pap10.empty());
+    for (const auto & p : dmx10) EXPECT_TRUE(p.forceSync()) << "0x00 without Force_Synchronization";
+    for (const auto & p : pap10) EXPECT_FALSE(p.forceSync()) << "0xDD with Force_Synchronization";
+    for (const auto & p : dataOf(u11)) EXPECT_FALSE(p.forceSync()) << "unsynchronized source";
+    for (const auto & p : dataOf(u12)) EXPECT_FALSE(p.forceSync()) << "Force Sync not requested";
+
+    auto checkU10 = [&](bool expected, const char * step)
+    {
+        m_capture->pump(100);
+        m_capture->reset();
+        m_capture->pump(1200);
+        const auto dmx = dataOf(u10, STARTCODE_DMX);
+        ASSERT_FALSE(dmx.empty()) << step;
+        for (const auto & p : dmx) EXPECT_EQ(expected, p.forceSync()) << step;
+    };
+
+    u10.setForceSync(false);
+    checkU10(false, "Force Sync off while sending");
+    u10.setForceSync(true);
+    checkU10(true, "Force Sync on while sending");
+    u10.setSynchronization(NOT_SYNCHRONIZED_VALUE);
+    checkU10(false, "sync off while sending");
+    u10.setSynchronization(kSync);
+    checkU10(true, "sync back on while sending");
+}
+
+// -------------------------------------------------------------------------------------------
+// Per-Source <-> Per-Address while sending
+// -------------------------------------------------------------------------------------------
+
+TEST_F(SenderPackets, PerSourceSendsNoPriorityPackets)
+{
+    auto & s = makeSource(3401);
+    s.startSending();
+    m_capture->pump(1500);
+    EXPECT_FALSE(dataOf(s, STARTCODE_DMX).empty());
+    EXPECT_TRUE(dataOf(s, STARTCODE_PRIORITY).empty());
+}
+
+// Per-Address from the start: the very first 0xDD packet carries the requested values
+TEST_F(SenderPackets, FirstPriorityPacketIsNotZero)
+{
+    auto & s = makeSource(3402);
+    auto pap = papPattern(150, 60);
+    s.setPerChannelPriorities(pap.data());
+    s.setPriorityMode(PriorityMode::PER_ADDRESS);
+    s.startSending();
+    m_capture->pump(1500);
+
+    const auto dd = dataOf(s, STARTCODE_PRIORITY);
+    ASSERT_FALSE(dd.empty());
+    for (const auto & p : dd) EXPECT_TRUE(payloadEqual(p, pap)) << "0xDD at t=" << p.t << " ms";
+}
+
+TEST_F(SenderPackets, SwitchToPerAddressWhileSending)
+{
+    auto & s = makeSource(3403);
+    s.setPerSourcePriority(100);
+    s.startSending();
+    m_capture->pump(800);
+    ASSERT_TRUE(dataOf(s, STARTCODE_PRIORITY).empty());
+
+    auto pap = papPattern(150, 50);
+    s.setPerChannelPriorities(pap.data()); // the Transmit window sends the values first
+    s.setPriorityMode(PriorityMode::PER_ADDRESS);
+    const qint64 tSwitch = m_capture->now();
+    m_capture->pump(1500);
+
+    auto dd = dataOf(s, STARTCODE_PRIORITY);
+    ASSERT_FALSE(dd.empty());
+    EXPECT_LT(dd.front().t - tSwitch, 300) << "0xDD did not start at once";
+    for (const auto & p : dd) EXPECT_TRUE(payloadEqual(p, pap)) << "0xDD at t=" << p.t << " ms";
+
+    // New per-address values while sending go out at once
+    auto pap2 = papPattern(180, 50);
+    s.setPerChannelPriorities(pap2.data());
+    const qint64 tNew = m_capture->now();
+    m_capture->pump(800);
+    dd = dataOf(s, STARTCODE_PRIORITY);
+    EXPECT_TRUE(arrivesSoon(dd, tNew, [&](const Packet & p) { return payloadEqual(p, pap2); }))
+        << "new per-address values not sent at once";
+    for (const auto & p : dd)
+        if (p.t >= tNew + kSettleMs) EXPECT_TRUE(payloadEqual(p, pap2)) << "0xDD at t=" << p.t << " ms";
+
+    for (const auto & p : dataOf(s)) EXPECT_FALSE(p.terminated());
+    expectContinuousSequence(dataOf(s));
+}
+
+// Per-Address -> Per-Source: flat 0xDD for PAP_HANDOVER_MS, then silent stop, no Stream_Terminated
+TEST_F(SenderPackets, SwitchToPerSourceHandover)
+{
+    auto & s = makeSource(3404);
+    s.setPerSourcePriority(100);
+    auto pap = papPattern(150, 50);
+    s.setPerChannelPriorities(pap.data());
+    s.setPriorityMode(PriorityMode::PER_ADDRESS);
+    s.startSending();
+    m_capture->pump(1500);
+
+    s.setPriorityMode(PriorityMode::PER_SOURCE);
+    const qint64 tSwitch = m_capture->now();
+    m_capture->pump(700); // not a multiple of the 1 s 0xDD interval
+
+    s.setPerSourcePriority(120);
+    const qint64 tPriority = m_capture->now();
+    m_capture->pump(4500);
+    const qint64 tEnd = m_capture->now();
+
+    const auto dd = dataOf(s, STARTCODE_PRIORITY);
+    const auto dmx = dataOf(s, STARTCODE_DMX);
+
+    // Flat values at once: the per-source priority, following its changes
+    EXPECT_TRUE(arrivesSoon(dd, tSwitch, [](const Packet & p) { return payloadFlat(p, 100); }))
+        << "no flat 0xDD after the switch";
+    EXPECT_TRUE(arrivesSoon(dd, tPriority, [](const Packet & p) { return payloadFlat(p, 120); }))
+        << "flat 0xDD did not follow the priority change";
+    for (const auto & p : dd)
+    {
+        if (p.t >= tSwitch + kSettleMs && p.t < tPriority)
+            EXPECT_TRUE(payloadFlat(p, 100)) << "0xDD at t=" << p.t << " ms not flat at 100";
+        else if (p.t >= tPriority + kSettleMs)
+            EXPECT_TRUE(payloadFlat(p, 120)) << "0xDD at t=" << p.t << " ms not flat at 120";
+    }
+
+    EXPECT_TRUE(arrivesSoon(dmx, tPriority, [](const Packet & p) { return p.priority == 120; }))
+        << "new per-source priority not sent at once";
+    for (const auto & p : dmx)
+        if (p.t >= tPriority + kSettleMs) EXPECT_EQ(120, p.priority) << "DMX at t=" << p.t << " ms";
+
+    // Last 0xDD inside the handover, none after it
+    ASSERT_FALSE(dd.empty());
+    const qint64 lastDd = dd.back().t - tSwitch;
+    EXPECT_GE(lastDd, 1800) << "0xDD stopped too early";
+    EXPECT_LE(lastDd, sACNSentUniverse::PAP_HANDOVER_MS + 400) << "0xDD still sent after the handover";
+
+    // No Stream_Terminated, DMX continuous
+    for (const auto & p : dataOf(s)) EXPECT_FALSE(p.terminated()) << "Stream_Terminated at t=" << p.t << " ms";
+    EXPECT_LT(maxGap(dmx, tSwitch, tEnd), 1200) << "gap in the DMX stream";
+    expectContinuousSequence(dataOf(s));
+}
+
+// Back to Per-Address within the handover: the 0xDD stream goes on with the per-address values
+TEST_F(SenderPackets, BackToPerAddressDuringHandover)
+{
+    auto & s = makeSource(3405);
+    s.setPerSourcePriority(100);
+    auto pap = papPattern(150, 50);
+    s.setPerChannelPriorities(pap.data());
+    s.setPriorityMode(PriorityMode::PER_ADDRESS);
+    s.startSending();
+    m_capture->pump(1200);
+
+    s.setPriorityMode(PriorityMode::PER_SOURCE);
+    m_capture->pump(700); // not a multiple of the 1 s 0xDD interval
+    s.setPriorityMode(PriorityMode::PER_ADDRESS);
+    const qint64 tBack = m_capture->now();
+    m_capture->pump(4500);
+    const qint64 tEnd = m_capture->now();
+
+    const auto dd = dataOf(s, STARTCODE_PRIORITY);
+    EXPECT_TRUE(arrivesSoon(dd, tBack, [&](const Packet & p) { return payloadEqual(p, pap); }))
+        << "per-address values not restored at once";
+    int after = 0;
+    for (const auto & p : dd)
+    {
+        if (p.t < tBack + kSettleMs) continue;
+        EXPECT_TRUE(payloadEqual(p, pap)) << "0xDD at t=" << p.t << " ms";
+        ++after;
+    }
+    EXPECT_GE(after, 3);
+    EXPECT_LT(maxGap(dd, tBack, tEnd), 1500) << "0xDD stream interrupted";
+    for (const auto & p : dataOf(s)) EXPECT_FALSE(p.terminated());
+    expectContinuousSequence(dataOf(s));
+}
+
+// Stop in Per-Address: three Stream_Terminated packets on 0x00 and on 0xDD, then silence
+TEST_F(SenderPackets, StopPerAddressTerminatesBothStreams)
+{
+    auto & s = makeSource(3406);
+    auto pap = papPattern(150, 50);
+    s.setPerChannelPriorities(pap.data());
+    s.setPriorityMode(PriorityMode::PER_ADDRESS);
+    s.startSending();
+    m_capture->pump(1200);
+
+    s.stopSending();
+    m_capture->pump(5000);
+
+    const auto dmx = dataOf(s, STARTCODE_DMX);
+    const auto dd = dataOf(s, STARTCODE_PRIORITY);
+    auto terminatedCount = [](const std::vector<Packet> & v)
+    { return std::count_if(v.begin(), v.end(), [](const Packet & p) { return p.terminated(); }); };
+    EXPECT_EQ(3, terminatedCount(dmx));
+    EXPECT_EQ(3, terminatedCount(dd));
+    ASSERT_FALSE(dmx.empty());
+    ASSERT_FALSE(dd.empty());
+    EXPECT_TRUE(dmx.back().terminated()) << "0x00 packets after Stream_Terminated";
+    EXPECT_TRUE(dd.back().terminated()) << "0xDD packets after Stream_Terminated";
+}
+
+// Stop during the handover, then a new source: the handover timer must not touch it
+TEST_F(SenderPackets, StopDuringHandoverDoesNotAffectNextSource)
+{
+    auto & a = makeSource(3407);
+    auto pap = papPattern(150, 50);
+    a.setPerChannelPriorities(pap.data());
+    a.setPriorityMode(PriorityMode::PER_ADDRESS);
+    a.startSending();
+    m_capture->pump(1200);
+
+    a.setPriorityMode(PriorityMode::PER_SOURCE); // handover timer starts
+    const qint64 tSwitch = m_capture->now();
+    m_capture->pump(300);
+    a.stopSending();
+    m_capture->pump(2500); // a's universes are destroyed, their handles become free
+
+    auto & b = makeSource(3408);
+    b.setPerChannelPriorities(pap.data());
+    b.setPriorityMode(PriorityMode::PER_ADDRESS);
+    b.startSending();
+    const qint64 tB = m_capture->now();
+    m_capture->pump(static_cast<int>(std::max<qint64>(0, tSwitch + sACNSentUniverse::PAP_HANDOVER_MS + 2500 - tB)));
+    const qint64 tEnd = m_capture->now();
+
+    const auto ddB = dataOf(b, STARTCODE_PRIORITY);
+    ASSERT_FALSE(ddB.empty());
+    for (const auto & p : ddB) EXPECT_TRUE(payloadEqual(p, pap));
+    EXPECT_LT(maxGap(ddB, tB, tEnd), 1500) << "0xDD of the new source interrupted";
+    for (const auto & p : dataOf(b)) EXPECT_FALSE(p.terminated());
+}
+
+// stopSending() on a stopped source must not terminate the source that reused its handle
+TEST_F(SenderPackets, StopSendingTwiceDoesNotTerminateOtherSource)
+{
+    m_capture->pump(4000); // universes of the previous tests destroyed: every handle is free
+    auto & a = makeSource(3409);
+    a.startSending();
+    m_capture->pump(500);
+    a.stopSending();
+    m_capture->pump(3000); // a destroyed: with no other source running, b gets handle 0
+
+    auto & b = makeSource(3410);
+    b.startSending();
+    m_capture->pump(500);
+
+    a.stopSending(); // second call: used to send Stream_Terminated on handle 0
+    m_capture->reset();
+    m_capture->pump(2500);
+
+    const auto dmxB = dataOf(b, STARTCODE_DMX);
+    ASSERT_FALSE(dmxB.empty());
+    for (const auto & p : dmxB) EXPECT_FALSE(p.terminated()) << "Stream_Terminated on the other source";
+    EXPECT_TRUE(b.isSending());
+}

@@ -34,8 +34,11 @@ A ogni ciclo:
 1. **Passo 1**: individua gli indirizzi di sync che hanno almeno un universo da inviare
    (dati cambiati, ripetizioni E1.31 6.6.2 o keep-alive).
 2. **Invio dati**: oltre agli universi normalmente in scadenza, vengono inviati anche gli altri
-   universi dello stesso gruppo di sync (se rispettano l'intervallo minimo). Così un singolo
-   pacchetto di sync applica un frame coerente su tutto il gruppo.
+   universi dello stesso gruppo di sync. Così un singolo pacchetto di sync applica un frame
+   coerente su tutto il gruppo. Il gruppo **aspetta** finché uno qualsiasi dei suoi universi è
+   ancora dentro il proprio intervallo minimo (E1.31 6.6.1): l'attesa dura al massimo un
+   intervallo minimo (circa 23 ms a 44 Hz, in pratica microsecondi) e il limite di frequenza di
+   ogni universo resta rispettato.
 3. **Passo 2**: solo dopo tutti i dati del ciclo viene inviato **un solo pacchetto di sync per
    ogni indirizzo di sync** (e per ogni destinazione, vedi sotto) che ha trasmesso, qualunque sia
    il numero di sorgenti sincronizzate su quell'indirizzo.
@@ -100,6 +103,28 @@ Implementazione:
   (indirizzo errato in rete): ora usa `PackBUint16` in network byte order.
 - Il pacchetto di sync era lungo 48 byte invece di **49** (il campo Reserved finale è di 2 byte):
   corretto `E131_UNIVERSE_SYNCHRONIZATION_SIZE_MIN`.
+
+## Correzione emersa dai test automatici (R0)
+
+Il test `SyncPacketFollowsGroupData` ([test-automatici.md](test-automatici.md)) falliva su Windows:
+dopo un cambio di livello sull'universo 1, alcuni pacchetti di sync seguivano i dati del solo
+universo 1. Causa: due universi inviati insieme raggiungono la fine dell'intervallo minimo a pochi
+microsecondi di distanza (nell'ordine del ciclo). Su Windows `TickLoop` gira senza pausa
+(`tickLoopInterval = 0ms`), quindi capitava un ciclo con l'universo 1 pronto e l'universo 2 ancora
+bloccato: l'universo 1 partiva da solo, seguito dal sync, e l'universo 2 restava indietro fino al
+keep-alive. Su Linux (pausa di 1 ms per ciclo, dove erano stati fatti i test originali) i due timer
+scadono quasi sempre nello stesso ciclo.
+
+Correzione in `CStreamServer::TickLoop()`: il passo 1 raccoglie anche gli indirizzi di sync con
+almeno un universo ancora dentro l'intervallo minimo (`waitingSyncAddresses`); quei gruppi non
+partono in quel ciclo e nessuno dei loro universi viene inviato. Partono al ciclo in cui tutti i
+membri sono pronti.
+
+Effetto sui ricevitori: anche prima i dati restavano corretti (un ricevitore applica al sync
+l'ultimo frame ricevuto per ogni universo, e l'universo 2 non era cambiato), ma il comportamento
+documentato ("variando solo l'universo 1, anche l'universo 2 viene inviato nello stesso ciclo")
+non era garantito su Windows. Un membro con frequenza massima più bassa (Max FPS) ora limita la
+frequenza dell'intero gruppo.
 
 ## File modificati
 

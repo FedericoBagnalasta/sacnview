@@ -1,5 +1,7 @@
 # Github Actions configuration file
-# Runs CI builds for Windows, Macos and Linux
+# Upstream runs CI builds for Windows, Macos and Linux.
+# This fork builds and tests Windows only: the Linux and macOS entries are commented out below
+# (to re-enable them, add the OS back to matrix.os and uncomment its include entry).
 name: Build
 
 on:
@@ -21,20 +23,21 @@ jobs:
       fail-fast: false
       matrix:
         # https://github.com/actions/virtual-environments#available-environments
-        os: [ubuntu-22.04, windows-2022, macos-latest]
+        os: [windows-2022] # fork: upstream also has ubuntu-22.04 and macos-latest
         include:
-          - os: ubuntu-22.04 # Oldest LTS for appimage support
-            qt: '6.8.3' # Qt6 LTS
-            qt_modules: 'qtmultimedia'
-            dependencies: |
-              sudo apt-get install mesa-common-dev libgl1-mesa-dev libpcap-dev libgstreamer-gl1.0-0 libgstreamer-plugins-base1.0-0 libxkbcommon-x11-0 -y
-            installer_setup: ""
-            configure_preset_name: "linux-x64-release"
-            build_preset_name: "linux-release"
-            package_preset_name: "linux"
-            artifact: |
-              ./out/build/linux-x64-release/package/*
-              sACNView-x86_64.AppImage
+          # Fork: Linux build disabled
+          # - os: ubuntu-22.04 # Oldest LTS for appimage support
+          #   qt: '6.8.3' # Qt6 LTS
+          #   qt_modules: 'qtmultimedia'
+          #   dependencies: |
+          #     sudo apt-get install mesa-common-dev libgl1-mesa-dev libpcap-dev libgstreamer-gl1.0-0 libgstreamer-plugins-base1.0-0 libxkbcommon-x11-0 -y
+          #   installer_setup: ""
+          #   configure_preset_name: "linux-x64-release"
+          #   build_preset_name: "linux-release"
+          #   package_preset_name: "linux"
+          #   artifact: |
+          #     ./out/build/linux-x64-release/package/*
+          #     sACNView-x86_64.AppImage
 
           - os: windows-2022
             qt: '6.8.3'
@@ -48,12 +51,13 @@ jobs:
             configure_preset_name: "windows-x64-release-installer"
             build_preset_name: "windows-x64-release-installer"
 
-          - os: macos-latest
-            qt: '6.9.3'
-            qt_modules: 'qtmultimedia'
-            xcode: latest-stable
-            configure_preset_name: "macos"
-            build_preset_name: "macos-release"
+          # Fork: macOS build disabled
+          # - os: macos-latest
+          #   qt: '6.9.3'
+          #   qt_modules: 'qtmultimedia'
+          #   xcode: latest-stable
+          #   configure_preset_name: "macos"
+          #   build_preset_name: "macos-release"
 
     steps:
     - name: Checkout
@@ -118,3 +122,55 @@ jobs:
       with:
         name: ${{ runner.os }}
         path: ${{ matrix.artifact }}
+
+  # Fork: unit tests, including the packet-level tests of the transmit engine
+  tests:
+    runs-on: windows-2022
+
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v7
+      with:
+        submodules: recursive
+        fetch-depth: 0
+
+    - name: Install Qt
+      uses: jurplel/install-qt-action@v4
+      with:
+        version: '6.8.3'
+        modules: 'qtmultimedia'
+
+    - name: Environment Setup (MSVC)
+      uses: TheMrMilchmann/setup-msvc-dev@v4
+      with:
+        arch: x64
+
+    - name: CMake Configure
+      shell: bash
+      run: cmake --preset windows-x64-debug-tests
+
+    # On failure, the error lines are also published as annotations (readable without the logs)
+    - name: CMake Build
+      shell: pwsh
+      run: |
+        cmake --build --preset windows-x64-debug-tests 2>&1 | Tee-Object -FilePath build.log
+        $code = $LASTEXITCODE
+        if ($code -ne 0) {
+          $lines = Select-String -Path build.log -Pattern ': (fatal )?error ' | Select-Object -First 40 | ForEach-Object { $_.Line.Trim() }
+          "::error title=Build errors::" + ($lines -join '%0A')
+        }
+        exit $code
+
+    - name: Run Tests
+      shell: pwsh
+      run: |
+        ctest --preset windows-x64-debug-tests 2>&1 | Tee-Object -FilePath ctest.log
+        $code = $LASTEXITCODE
+        if ($code -ne 0) {
+          $lines = Select-String -Path ctest.log -Context 0,5 -Pattern '\): error:|unknown file: error|\[  FAILED  \] .* \(\d+ ms\)|Exit code|Not Run|\*\*\*Timeout|Could not find' | Select-Object -First 25 | ForEach-Object { $_.Line.Trim(); $_.Context.PostContext | Where-Object { $_ -notmatch '^\S*\s+#\d+ ' } | ForEach-Object { '  ' + $_.Trim() } }
+          "::error title=Test failures::" + ($lines -join '%0A')
+          "::error title=Test summary::" + ((Get-Content ctest.log -Tail 25) -join '%0A')
+          $crash = Select-String -Path ctest.log -Context 0,30 -Pattern 'ACCESS VIOLATION' | Select-Object -First 2 | ForEach-Object { $_.Line.Trim(); $_.Context.PostContext | ForEach-Object { '  ' + $_.Trim() } }
+          if ($crash) { "::error title=Crash stacks::" + ($crash -join '%0A') }
+        }
+        exit $code

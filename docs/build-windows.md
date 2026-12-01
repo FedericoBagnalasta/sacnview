@@ -1,13 +1,15 @@
 # Build per Windows
 
-> **Nota:** questa guida è stata **generata da Claude** leggendo `README.md`, `CMakePresets.json` e
-> `.github/workflows/build.yml` del branch `feature/universe-sync-tx`. I comandi **non sono stati
-> eseguiti su Windows** dall'autore della guida: se qualcosa non torna, fanno fede README e CI.
+> **Stato della verifica.** La build Windows è verificata dalla **CI** (GitHub Actions,
+> `windows-2022`, Visual Studio 2022, Qt 6.8.3): il job `build` compila l'applicazione e
+> l'installer, il job `tests` compila ed esegue i test (vedi [test-automatici.md](test-automatici.md)).
+> I comandi qui sotto sono quelli della CI; su un PC di sviluppo non sono ancora stati eseguiti.
+> Linux e macOS non vengono compilati in questo fork.
 
 ## Prerequisiti
-- Visual Studio 2022 (anche Community) con il carico di lavoro C++.
+- Visual Studio 2022 (anche Community o Build Tools) con il carico di lavoro C++.
 - Qt 6.8.3 o successivo, kit `msvc2022_64`, con il modulo Qt Multimedia (la CI usa 6.8.3).
-- CMake e Git.
+- CMake (3.25 o successivo, per i preset versione 6) e Git.
 - Solo per l'installer: NSIS e il plugin SimpleFW (Simple Firewall Plugin, versione Unicode).
   Se `makensis` è nel `PATH`, l'installer viene creato dalla build.
 
@@ -24,12 +26,23 @@
    Qt non verrebbe trovato).
 4. Configurare con un preset: `cmake --preset windows-x64-release-installer`
    (alternative: `windows-x64-release`, `windows-x64-debug`).
-5. Compilare:
+5. Compilare, dalla cartella del repository:
    ```
-   cd out\build\windows-x64-release-installer
-   cmake --build .
+   cmake --build --preset windows-x64-release-installer
    ```
+   Il generatore Visual Studio è multi-configurazione: `cmake --build .` senza `--config Release`
+   (come indicato nel README dell'upstream) compila la configurazione **Debug**. Il build preset
+   imposta già Release.
+
    Installer: `install\win64\sACNView_<versione>.exe` (solo con NSIS nel `PATH`).
+
+## Test
+```
+cmake --preset windows-x64-debug-tests
+cmake --build --preset windows-x64-debug-tests
+ctest --preset windows-x64-debug-tests
+```
+Dettagli in [test-automatici.md](test-automatici.md).
 
 ## Problemi frequenti
 - "Qt non trovato": `QT_ROOT_DIR` errata o prompt x86.

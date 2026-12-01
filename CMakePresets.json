@@ -137,6 +137,14 @@
       "configuration": "Release"
     },
     {
+      "name": "windows-x64-debug-tests",
+      "displayName": "x64 Debug Tests",
+      "description": "Windows (64-bit) MSVC Debug build of the unit tests",
+      "configurePreset": "windows-x64-debug-tests",
+      "configuration": "Debug",
+      "targets": ["unit_test_sACNView"]
+    },
+    {
       "name": "macos-release",
       "displayName": "Macos Release",
       "description": "Macos Release build preset",
@@ -148,6 +156,22 @@
       "displayName": "Linux Release",
       "description": "Linux Release build preset",
       "configurePreset": "linux-x64-release"
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "windows-x64-debug-tests",
+      "displayName": "x64 Debug Tests",
+      "description": "Run the unit tests (Windows, 64-bit, Debug)",
+      "configurePreset": "windows-x64-debug-tests",
+      "configuration": "Debug",
+      "output": {
+        "outputOnFailure": true,
+        "verbosity": "verbose"
+      },
+      "execution": {
+        "timeout": 900
+      }
     }
   ],
   "packagePresets": [

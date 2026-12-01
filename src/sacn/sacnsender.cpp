@@ -590,15 +590,24 @@ void CStreamServer::TickLoop()
 
         // Universe Synchronization (E1.31-2018 section 11), pass 1:
         // collect the sync addresses with at least one universe due to send in this tick.
-        // All the other ready universes sharing that address are sent in the same tick,
+        // All the other universes sharing that address are sent in the same tick,
         // so that a single sync packet makes receivers apply a coherent frame.
+        // A group waits while any of its universes is still inside its minimum interval:
+        // universes sent together reach the end of that interval a few microseconds apart,
+        // and without the wait a busy loop (Windows, no sleep) sent the first one alone.
+        // The wait is at most one minimum interval and keeps the maximum rate of every universe.
         std::set<quint16> firingSyncAddresses;
+        std::set<quint16> waitingSyncAddresses;
         for (const auto & u : m_multiverse)
         {
-            if (u.psend && u.sync_address != NOT_SYNCHRONIZED_VALUE && u.min_interval.Expired()
-                && (u.isdirty || u.num_suppress_remaining || u.send_interval.Expired()))
+            if (!u.psend || u.sync_address == NOT_SYNCHRONIZED_VALUE) continue;
+            if (!u.min_interval.Expired())
+                waitingSyncAddresses.insert(u.sync_address);
+            else if (u.isdirty || u.num_suppress_remaining || u.send_interval.Expired())
                 firingSyncAddresses.insert(u.sync_address);
         }
+        for (const auto address : waitingSyncAddresses)
+            firingSyncAddresses.erase(address);
         // Sync packets to send after all the data of this tick
         std::set<syncKey> pendingSync;
 
@@ -607,6 +616,9 @@ void CStreamServer::TickLoop()
             //Too soon to send?
             //E1.31:2016 6.6.1
             if (!it->min_interval.Expired()) continue;
+
+            // Synchronized universe whose group is waiting (see pass 1): send with the group later
+            if (it->sync_address != NOT_SYNCHRONIZED_VALUE && waitingSyncAddresses.count(it->sync_address)) continue;
 
             //If this has been send 3 times (or more?) with a termination flag
             //then it's time to kill it

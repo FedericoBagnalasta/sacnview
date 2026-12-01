@@ -11,23 +11,29 @@ Fork di `docsteer/sacnview`. Lavoro sul branch `feature/universe-sync-tx`. Docum
 ## Regole da rispettare
 - Sync e Force Sync solo con E1.31 ratified e start code 0x00; altrove indirizzo 0 e bit 0.
 - Sync: un flusso per (indirizzo, destinazione) con `m_syncCid`, inviato dopo i dati sullo stesso socket.
+- Gruppi di sync: un gruppo parte solo quando tutti i suoi universi hanno superato l'intervallo minimo (`waitingSyncAddresses` nel `TickLoop`); su Windows il ciclo non dorme e i timer scadono a microsecondi di distanza.
 - Mai Stream_Terminated su un flusso 0xDD a trasmissione in corso (manda in perdita dati l'intera sorgente): usa `RemoveUniverse()`.
 - Gli handle di `CStreamServer` vengono riusati: non usarli dopo lo stop.
 - Finestra Transmit: durante la trasmissione `setUniverseOptsEnabled()` disattiva i figli di `frSourceOpts` uno per uno; i controlli modificabili dal vivo vanno in `liveEditable`.
 - `moc`: nelle sezioni `slots` solo slot; `slots` è una macro, non usarla come nome.
 
 ## Build e verifica
-- Non tentare la build macOS.
+- Solo Windows: non tentare build Linux o macOS. Nella CI (`.github/workflows/build.yml`) sono commentate.
 - Servono Qt 6 recente (la 6.4 fallisce sulle macro di traduzione) e i submodule `libs/blake2` e `themes/Qt-Frameless-Window-DarkStyle` (`tools/depot_tools` non serve).
-- Se la build completa non è possibile: `g++ -fsyntax-only` sui file modificati (con l'header da `uic` per le finestre), più un test a livello di pacchetti su loopback che usa `sACNSentUniverse`.
+- Verifica di riferimento: la CI, job `build` (app + installer) e job `tests` (`ctest --preset windows-x64-debug-tests`). Dettagli in `docs/test-automatici.md`.
+- Ogni modifica al motore di trasmissione/ricezione va coperta da test in `tests/` (i test di pacchetti su loopback sono in `tests/test_sender_packets.cpp`).
+- I log della CI richiedono login: gli errori sono pubblicati come annotazioni, leggibili con `GET https://api.github.com/repos/FedericoBagnalasta/sacnview/check-runs/<id job>/annotations` (API pubblica, limite 60 richieste/ora senza token: non interrogarla più di una volta ogni 2 minuti).
+- Per iterare sulla CI senza sporcare il branch: push su un branch temporaneo (`git push -f origin HEAD:refs/heads/ci/<nome>`), poi un solo commit pulito su `feature/universe-sync-tx` e cancellazione del branch temporaneo.
+- Nei test: `setLevel(0, x)` sceglie l'overload con puntatore (crash); usare tipi espliciti.
 
-### Build Windows (guida generata, non verificata)
-Guida generata da Claude leggendo `README.md`, `CMakePresets.json` e `.github/workflows/build.yml`; i comandi non sono stati eseguiti su Windows. Dettagli in `docs/build-windows.md`.
+### Build Windows
+Comandi della CI, verificati lì (non ancora su un PC di sviluppo). Dettagli in `docs/build-windows.md`.
 1. Prerequisiti: Visual Studio 2022 (C++), Qt 6.8.3+ `msvc2022_64` con Qt Multimedia, CMake, Git; NSIS + plugin SimpleFW solo per l'installer.
 2. `git clone --recurse-submodules -b feature/universe-sync-tx https://github.com/FedericoBagnalasta/sacnview.git`
 3. `set QT_ROOT_DIR=C:\Qt\6.8.3\msvc2022_64`, poi "x64 Native Tools Command Prompt for VS 2022" (non x86).
 4. `cmake --preset windows-x64-release-installer` (oppure `windows-x64-release` / `windows-x64-debug`).
-5. `cd out\build\windows-x64-release-installer` e `cmake --build .`; l'installer esce in `install\win64\sACNView_<versione>.exe` se `makensis` è nel `PATH`.
+5. `cmake --build --preset windows-x64-release-installer` (non `cmake --build .`: con il generatore Visual Studio compila Debug); l'installer esce in `install\win64\sACNView_<versione>.exe` se `makensis` è nel `PATH`.
+6. Test: `cmake --preset windows-x64-debug-tests`, `cmake --build --preset windows-x64-debug-tests`, `ctest --preset windows-x64-debug-tests`.
 
 ## A ogni commit
 1. Aggiorna o crea `docs/<funzione>.md`: cosa cambia, come funziona, test eseguiti, limiti.

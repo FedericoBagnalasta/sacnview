@@ -62,6 +62,11 @@ Voci piccole e indipendenti che si possono fare subito, anche prima di R1/R2:
 
 ## R0 — Fondamenta
 
+**Stato: completata in CI** (vedi [test-automatici.md](test-automatici.md)). Resta da fare solo
+l'esecuzione della guida di build su un PC di sviluppo (R0.1): sul PC usato finora mancano Visual
+Studio, CMake e Qt. I test hanno fatto emergere un difetto della trasmissione sincronizzata su
+Windows, corretto (vedi [universe-synchronization.md](universe-synchronization.md)).
+
 **Obiettivo.** Avere un'applicazione compilata e verificata su Windows e test di pacchetti
 eseguibili da chiunque, prima di aggiungere altre funzioni.
 

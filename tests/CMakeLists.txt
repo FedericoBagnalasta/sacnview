@@ -17,6 +17,7 @@ add_executable(unit_test_sACNView
   ${SACNVIEW_SOURCES}
   test_glscopewidget.cpp
   test_fpscounter.cpp
+  test_sender_packets.cpp
 )
 
 target_include_directories(unit_test_sACNView PRIVATE
@@ -50,13 +51,11 @@ target_link_libraries(unit_test_sACNView
   ${PCAP_LIBS}
 )
 
-if(WIN32)
-  # Copy WinPCap DLLs
-  foreach(DLLFILE IN LISTS PCAP_LIBS)
-    add_custom_command (TARGET unit_test_sACNView POST_BUILD
-      COMMAND ${CMAKE_COMMAND} -E copy_if_different
-      $<TARGET_FILE:${DLLFILE}> $<TARGET_FILE_DIR:unit_test_sACNView>)
-  endforeach()
+if(MSVC)
+  # As for the application: wpcap.dll is loaded only if PCAP playback is used, so the tests
+  # start on machines without WinPcap/Npcap (the imported targets have no DLL to copy)
+  target_link_libraries(unit_test_sACNView delayimp dbghelp) # dbghelp: crash stacks in main.cpp
+  target_link_options(unit_test_sACNView PRIVATE "/DELAYLOAD:wpcap.dll")
 endif()
 
 add_test(NAME unit_test_sACNView COMMAND unit_test_sACNView)
