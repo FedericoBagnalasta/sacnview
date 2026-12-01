@@ -6,7 +6,7 @@ Fork di `docsteer/sacnview`. Lavoro sul branch `feature/universe-sync-tx`. Docum
 - `src/sacn/sacnsender.*`: `CStreamServer` (thread `TickLoop`, unico socket TX) e `sACNSentUniverse` (una sorgente).
 - `src/sacn/sacnsynchronization.*`: pacchetti di sync TX/RX. `src/sacn/sacnlistener.*`: ricezione.
 - `src/ui/transmitwindow.*` + `ui/transmitwindow.ui`, `src/ui/multiuniverse.*`.
-- `docs/`: un file per funzione + `docs/storico-commit.md`.
+- `docs/`: un file per funzione + `docs/storico-commit.md`; piano di lavoro in `docs/roadmap.md`.
 
 ## Regole da rispettare
 - Sync e Force Sync solo con E1.31 ratified e start code 0x00; altrove indirizzo 0 e bit 0.
@@ -34,4 +34,5 @@ Guida generata da Claude leggendo `README.md`, `CMakePresets.json` e `.github/wo
 2. Aggiungi la riga in `docs/storico-commit.md`: il commit corrente è "(questo commit)", il commit successivo la sostituisce con l'hash.
 3. Copia i documenti nel Project "sACN View" (`claude/*.md`, già con l'hash).
 4. Aggiorna questo file se cambiano struttura, regole o procedura.
-5. Commit con attribuzione, push su `feature/universe-sync-tx`.
+5. Commit con autore l'identità git configurata nel repository (il proprietario del fork) come **unico autore**: niente `Co-Authored-By`, niente riga `Claude-Session`, niente "Claude" come autore. Push su `feature/universe-sync-tx`.
+6. Se il punto 3 non è eseguibile dalla sessione, segnalarlo: i documenti vanno copiati a mano.

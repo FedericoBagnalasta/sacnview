@@ -1,0 +1,371 @@
+# Roadmap — sACNView come strumento di test per ricevitori sACN
+
+Obiettivo del fork: usare sACNView per verificare come un ricevitore sACN (nodo, dimmer,
+apparecchio) gestisce **priorità per sorgente e per indirizzo (PAP, 0xDD)**, **merge HTP e LTP**
+e **Universe Synchronization**, in modo **ripetibile** e possibilmente **automatico**.
+
+Questo documento elenca cosa manca, in ordine di priorità, con una proposta di implementazione
+per ogni voce. È un piano di lavoro, non una specifica: ogni voce, quando viene implementata,
+avrà il suo `docs/<funzione>.md` e la sua riga in [`storico-commit.md`](storico-commit.md).
+
+## Punto di partenza
+
+Riferimento: branch `feature/universe-sync-tx`, commit `56badcd`.
+
+| Area | Già disponibile | Dove |
+|---|---|---|
+| Priorità per sorgente | TX e RX, modificabile durante la trasmissione (fork) | `sacnsender.*`, `transmitwindow.*` |
+| PAP (0xDD) | TX nella finestra Transmit, cambio di modalità durante la trasmissione con handover senza Stream_Terminated (fork); RX con merge per indirizzo | [priority-mode-runtime.md](priority-mode-runtime.md), `sacnlistener.cpp` |
+| Merge in ricezione | solo priorità + HTP | `sACNListener::performMerge()` |
+| Sync in trasmissione | Sync Address, un flusso di sync per (indirizzo, destinazione) con CID dedicato, Force Sync (fork) | [universe-synchronization.md](universe-synchronization.md) |
+| Sync in ricezione | i pacchetti di sync sono riconosciuti e contati, ma **non applicati** ai dati | `sACNSynchronizationRX` |
+| Più sorgenti | una finestra Transmit per sorgente; Multi Universe senza PAP e senza Force Sync | `multiuniverse.*` |
+| Fault injection | nessuna dall'interfaccia; nel motore ci sono solo `DEBUG_DROP_PACKET` e `DEBUG_DESTROY_PRIORITY_UNIVERSE` | `sacnsender.h` |
+| Test automatici | solo `test_fpscounter` e `test_glscopewidget`; i test di pacchetti citati nei documenti non sono nel repository | `tests/` |
+
+## Panoramica
+
+Stima indicativa: **S** = piccola modifica locale, **M** = più file con nuova interfaccia,
+**L** = nuovo sottosistema.
+
+| ID | Funzione | Priorità | Stima | Dipende da |
+|---|---|---|---|---|
+| R0 | Fondamenta: build verificata e test di pacchetti nel repository | Prerequisito | M | — |
+| R1 | Ricevitore di riferimento: sync applicato, merge HTP/LTP selezionabile | Alta | L | R0 |
+| R2 | Sequencer di scenari multi-sorgente con tempi precisi | Alta | L | R0 (R1 per le verifiche) |
+| R3 | Fault injection sul sync | Media-alta | M | R0 |
+| R4 | Completamento PAP | Media | M | R0 |
+| R5 | Fault injection generale sulle sorgenti | Media | M | R0 |
+| R6 | Acquisizione dell'uscita del DUT e confronto automatico | Media (alto valore, alto costo) | L | R1, R2 |
+| R7 | Log dei pacchetti e report dei test | Bassa | S-M | R2 |
+
+### Quick win
+
+Voci piccole e indipendenti che si possono fare subito, anche prima di R1/R2:
+
+- **Stop senza Stream_Terminated** (R5.1): `RemoveUniverse()` esiste già.
+- **Preview modificabile durante la trasmissione** (R5.4): `OptionsPreviewData()` esiste già.
+- **Force Sync nella Multi Universe** (R4.1).
+- **Sync master autonomo** (R3.1): già predisposto in `sACNSynchronizationTX`.
+- **Lettura del bit Force_Synchronization in ricezione** (parte di R1.1): oggi il listener
+  non lo legge (`FORCE_SYCHRONIZATION_OPTION` non è usato in `sacnlistener.cpp`).
+
+### Fasi consigliate
+
+1. **Fase 0** — R0.
+2. **Fase 1** — Quick win + R1 (ricevitore di riferimento).
+3. **Fase 2** — R2 (sequencer), usando R1 per verificare gli scenari su loopback.
+4. **Fase 3** — R3, R4, R5 (le azioni di fault injection diventano anche azioni dello scenario).
+5. **Fase 4** — R6, R7.
+
+---
+
+## R0 — Fondamenta
+
+**Obiettivo.** Avere un'applicazione compilata e verificata su Windows e test di pacchetti
+eseguibili da chiunque, prima di aggiungere altre funzioni.
+
+**Perché.** Le modifiche del fork sono state verificate solo con `g++ -fsyntax-only`, form
+generati da `uic` e test su loopback non salvati nel repository. La guida
+[build-windows.md](build-windows.md) non è mai stata eseguita.
+
+**Proposta.**
+
+- **R0.1 Build Windows**: eseguire la guida, correggerla, togliere la nota "non verificata".
+  Controllare che il workflow `.github/workflows/build.yml` passi sul branch del fork.
+- **R0.2 Harness di test dei pacchetti** (`tests/test_sender_packets.cpp`, Qt Test):
+  - un `QUdpSocket` in ascolto su loopback, sorgenti `sACNSentUniverse` in unicast verso
+    `127.0.0.1`;
+  - un piccolo parser E1.31 di test (start code, sequenza, options, priorità, Sync Address,
+    pacchetti di sync da 49 byte) con una lista di pacchetti catturati e il loro timestamp;
+  - asserzioni sulla sequenza dei pacchetti ("dopo i dati degli universi 1-2 arriva un sync
+    100", "nessuno Stream_Terminated", ...).
+- **R0.3 Portare nel repository i test già descritti** in
+  [universe-synchronization.md](universe-synchronization.md) e
+  [priority-mode-runtime.md](priority-mode-runtime.md), compreso il test di regressione di
+  `stopSending()` sull'handle riusato.
+
+**Criteri di accettazione.** `ctest` esegue i test di pacchetti su Windows e in CI; l'installer
+Windows si genera dal branch.
+
+**Note.** I test basati sui tempi (handover di 3 s, timeout di 2,5 s) vanno scritti con
+tolleranze ampie, perché i runner CI hanno tempi irregolari.
+
+---
+
+## R1 — Ricevitore di riferimento
+
+**Obiettivo.** Far calcolare a sACNView, in ricezione, il risultato che un ricevitore conforme
+*dovrebbe* produrre con la modalità di merge e la gestione del sync scelte, così da confrontarlo
+con il DUT.
+
+### R1.1 Universe Synchronization applicata in ricezione
+
+**Stato.** `sACNSynchronizationRX` emette `synchronize(syncAddress)`
+(`sacnsynchronization.cpp`), ma nessuno lo collega: `sACNListener` applica i livelli appena
+arriva il pacchetto dati e si limita ad aprire un listener sull'universo di sync
+(`ps->sync_listener`).
+
+**Proposta.**
+
+- In `sACNSource` aggiungere un buffer in attesa (`pending_level_array`, `pending_slot_count`,
+  `has_pending`) e lo stato `synced` (sincronizzato o no).
+- In `sACNListener::processDatagram()`: se la sorgente ha `synchronization != 0` e la sync è
+  attiva, i livelli 0x00 vanno nel buffer in attesa invece che in `level_array`.
+- Collegare `sACNSynchronizationRX::synchronize` al listener (connessione accodata, perché il
+  listener ha un thread proprio): all'arrivo del sync sull'indirizzo giusto, i buffer in attesa
+  di tutte le sorgenti di quell'universo passano in `level_array` e si esegue il merge.
+- **Perdita del sync**: se non arrivano pacchetti di sync per `E131_NETWORK_DATA_LOSS_TIMEOUT`,
+  leggere il bit Force_Synchronization (oggi ignorato) dell'ultimo pacchetto dati:
+  - bit a 0 → le uscite restano ferme sull'ultimo frame sincronizzato;
+  - bit a 1 → si torna al funzionamento non sincronizzato e i dati si applicano subito.
+- **Primo pacchetto**: definire il comportamento prima del primo sync (dati applicati subito
+  finché non arriva un sync, come prevede E1.31-2018 §11) e verificarlo sul testo dello standard.
+- Opzione nelle Preferenze **"Applica Universe Synchronization in ricezione"**, disattivata di
+  default per non cambiare il comportamento dell'upstream.
+- Universe View: indicatore "in attesa di sync" / "sync perso (Force Sync on/off)", contatori di
+  frame trattenuti e sync ricevuti, tempo tra l'ultimo dato e il sync.
+
+**File.** `sacnlistener.*`, `streamingacn.h` (`sACNSource`), `sacnsynchronization.*`,
+`preferences.*`, `universeview.*`.
+
+**Criteri di accettazione.** Test su loopback con il TX del fork: con sync attivo, i livelli
+cambiano solo dopo il pacchetto di sync; sospendendo il sync (R3.2) i livelli restano fermi con
+Force Sync off e seguono i dati con Force Sync on.
+
+### R1.2 Modalità di merge selezionabile (HTP / LTP)
+
+**Stato.** `performMerge()` fa due passaggi fissi: trova la priorità più alta per indirizzo,
+poi tra le sorgenti a quella priorità prende il livello più alto (HTP).
+
+**Proposta.** Separare i due passaggi e rendere configurabile il secondo, per universo:
+
+| Modalità | Regola tra le sorgenti a pari priorità |
+|---|---|
+| HTP (attuale) | livello più alto |
+| LTP — ultimo cambio | la sorgente che ha **cambiato valore** su quell'indirizzo più di recente |
+| LTP — ultimo pacchetto | la sorgente da cui è arrivato l'ultimo pacchetto per quell'universo |
+
+Opzioni aggiuntive, perché ogni ricevitore implementa l'LTP in modo diverso (non fa parte di
+E1.31):
+
+- **Ignora priorità**: merge HTP/LTP su tutte le sorgenti, come i nodi che hanno questa opzione.
+- **Nuova sorgente in LTP**: vince subito oppure solo al suo primo cambio di valore.
+- **Perdita del vincitore in LTP**: passa alla sorgente con il cambio più recente tra quelle
+  rimaste.
+
+Implementazione:
+
+- In `sACNSource`, un timestamp per indirizzo dell'ultimo cambio (`last_change_ts`), aggiornato
+  in `storeReceivedLevels()` dove già si calcola `dirty_array`, e il timestamp dell'ultimo
+  pacchetto.
+- In `performMerge()`, una funzione di scelta per modalità al posto del ciclo HTP finale.
+  Attenzione: oggi il merge viene ottimizzato sugli indirizzi "dirty"; in LTP un cambio di una
+  sorgente cambia il vincitore anche se il suo livello è più basso, quindi la logica degli
+  indirizzi da rifondere va verificata.
+- Universe View: menu della modalità di merge e, per ogni indirizzo, il motivo della vittoria
+  (priorità, livello, ultimo cambio).
+
+**File.** `sacnlistener.*`, `streamingacn.h`, `universeview.*`, `preferences.*`.
+
+**Criteri di accettazione.** Test su loopback con due sorgenti alla stessa priorità: in HTP vince
+sempre il valore più alto; in LTP vince l'ultimo cambio, anche verso un valore più basso; con PAP
+diverse per indirizzo la priorità continua a prevalere su HTP/LTP.
+
+### R1.3 Esportazione del risultato atteso
+
+Esportare in CSV (esiste già `csvmodelexport`) il risultato del merge per indirizzo, con
+sorgente vincente e priorità. Serve per il confronto manuale finché non c'è R6.
+
+---
+
+## R2 — Sequencer di scenari
+
+**Obiettivo.** Descrivere un test come file e rieseguirlo identico: più sorgenti, azioni a tempi
+precisi, risultati attesi.
+
+**Perché.** Oggi ogni test si fa a mano, una finestra per sorgente. Per l'LTP l'ordine e la
+distanza tra i cambi di sorgenti diverse sono il test stesso; per sync e PAP servono sequenze
+precise (cambio modalità, sospensione del sync, stop) che a mano non si ripetono uguali.
+
+### R2.1 Formato dello scenario (JSON)
+
+Proposta iniziale, da rifinire:
+
+```json
+{
+  "name": "LTP - due sorgenti, stessa priorità",
+  "sources": {
+    "A": { "universe": 1, "priority": 100, "name": "Sorgente A" },
+    "B": { "universe": 1, "priority": 100, "name": "Sorgente B",
+           "priorityMode": "perAddress", "sync": 100, "forceSync": false,
+           "slotCount": 512, "unicast": "192.168.1.50" }
+  },
+  "steps": [
+    { "t": 0,    "do": "start", "source": ["A", "B"] },
+    { "t": 500,  "do": "levels", "source": "A", "range": [1, 10], "value": 200 },
+    { "t": 1000, "do": "levels", "source": "B", "range": [1, 10], "value": 50 },
+    { "t": 1200, "expect": { "universe": 1, "range": [1, 10], "value": 50, "merge": "ltp" } },
+    { "t": 1500, "do": "stop", "source": "B", "terminate": false },
+    { "t": 4500, "expect": { "universe": 1, "range": [1, 10], "value": 200 } }
+  ]
+}
+```
+
+Azioni previste: `start`, `stop` (con o senza Stream_Terminated), `levels`, `priority`, `pap`
+(intervallo e valore), `priorityMode`, `sync` (indirizzo / off), `forceSync`, `preview`, `wait`,
+`loop`, e le azioni di fault injection di R3 e R5 man mano che esistono.
+
+### R2.2 Esecuzione
+
+- Un `ScenarioRunner` nel proprio thread, con orologio `QElapsedTimer` e azioni pianificate in
+  ordine di tempo, che chiama le API di `sACNSentUniverse` (le stesse della finestra Transmit).
+- Ogni cambio di livelli va inviato subito (`CStreamServer::SendUniverseNow()`), senza aspettare
+  il ciclo di `TickLoop`; con i gruppi di sync il comportamento esistente (tutto il gruppo
+  nello stesso ciclo, poi un sync) va mantenuto.
+- Registrare per ogni azione l'orario previsto e quello effettivo, per misurare il jitter.
+  Su Windows `TickLoop` gira senza pausa (`tickLoopInterval = 0ms`), quindi la risoluzione è
+  limitata soprattutto dal thread del runner.
+
+### R2.3 Verifica dei risultati
+
+- I passi `expect` vengono valutati sul **ricevitore di riferimento** (R1) in ascolto sulla
+  stessa macchina, con la modalità di merge indicata dal passo.
+- Con R6 lo stesso passo si valuta anche sull'uscita reale del DUT.
+- Esito per passo (superato / fallito con valore letto) e complessivo.
+
+### R2.4 Interfaccia e persistenza
+
+- Finestra **Scenario** nella MDI: carica, avvia, ferma, ripeti, avanzamento per passo, log.
+- Uno scenario senza passi serve anche per **salvare e ricaricare una configurazione** di
+  sorgenti. Così si risolve anche la limitazione attuale: le impostazioni di sync non vengono
+  salvate.
+
+**File.** nuovi `src/scenario/scenario.*`, `src/scenario/scenariorunner.*`,
+`src/ui/scenariowindow.*`, `ui/scenariowindow.ui`; `mdimainwindow.*`.
+
+**Criteri di accettazione.** Lo scenario di esempio sopra passa su loopback contro R1 in modalità
+LTP e fallisce in modalità HTP, in 10 esecuzioni consecutive.
+
+---
+
+## R3 — Fault injection sul sync
+
+**Obiettivo.** Provare come il ricevitore reagisce a un sync assente, irregolare o diverso dal
+previsto, non solo a un sync corretto.
+
+| Voce | Proposta | Note |
+|---|---|---|
+| R3.1 Sync master autonomo | Finestra con universo di sync, frequenza, destinazione (multicast/unicast), CID; usa `sACNSynchronizationTX` con socket proprio | Già predisposto (vedi "funzione B" in [universe-synchronization.md](universe-synchronization.md)) |
+| R3.2 Sospensione del sync | Per indirizzo di sync: smettere di inviare i pacchetti di sync lasciando correre i dati, e riprendere | È l'unico modo di provare la perdita del sync e Force Sync. In `CStreamServer`: insieme di `syncKey` sospesi, saltati in `sendSynchronization()` |
+| R3.3 Frequenza del sync indipendente | Un sync ogni N cicli di dati, oppure una frequenza propria | Prova ricevitori che ricevono più dati che sync |
+| R3.4 Ritardo dati → sync | Ritardo configurabile (ms) tra l'ultimo dato del gruppo e il sync | Coda di sync con scadenza in `TickLoop`; prova il buffering del ricevitore |
+| R3.5 Ordine e duplicati | Sync prima dei dati, sync duplicato, salto di sequenza nel sync | |
+| R3.6 CID del sync | Scelta tra CID dedicato (attuale) e CID della sorgente (un flusso per CID, come nel primo commit `6d6f5d7`) | Per ricevitori che accettano il sync solo dal CID della sorgente dati |
+
+Interfaccia: un riquadro "Sync avanzato" nella finestra Transmit (o nella finestra del sync
+master) e le corrispondenti azioni dello scenario (R2).
+
+**Criteri di accettazione.** Test di pacchetti per ogni voce; con R1.1 attivo, la sospensione del
+sync produce il comportamento atteso secondo il bit Force Sync.
+
+---
+
+## R4 — Completamento PAP
+
+### R4.1 PAP e Force Sync nella Multi Universe
+
+Oggi le prove con molte sorgenti PAP richiedono una finestra Transmit per sorgente.
+
+- Colonne **Priority Mode** e **Force Sync** in `multiuniverse.*`.
+- Pulsante per riga che apre `ConfigurePerChanPrioDlg` (lo stesso editor della Transmit).
+- Riusare la logica di handover già presente in `sACNSentUniverse`, che non dipende dalla
+  finestra.
+
+### R4.2 Casi limite 0xDD
+
+| Caso | Cosa prova nel ricevitore |
+|---|---|
+| Stop silenzioso dello 0xDD (senza handover) | ritorno alla priorità della sorgente dopo il timeout dello 0xDD |
+| Solo 0xDD, senza 0x00 | sorgente che dichiara priorità ma non invia dati |
+| 0xDD prima dello 0x00 all'avvio | finestra di attesa di 1,5 s per lo 0xDD (`WAIT_PRIORITY` nel listener di riferimento) |
+| Slot Count dello 0xDD diverso da quello dello 0x00 | indirizzi senza priorità o senza livelli |
+| Priorità 0 su alcuni indirizzi | indirizzo "non usato" da quella sorgente |
+| Priorità oltre 200 | valori non validi; già possibile alzando `GetTxMaxUiPriority()` nelle Preferenze, da rendere esplicito |
+| Frequenza dello 0xDD configurabile | ricevitori sensibili alla frequenza dello 0xDD |
+
+Questi casi vanno in un riquadro "PAP avanzato" della Transmit e come azioni dello scenario.
+
+---
+
+## R5 — Fault injection generale sulle sorgenti
+
+**Obiettivo.** Provare il merge quando una sorgente si comporta male, in particolare quando la
+sorgente vincente sparisce.
+
+| Voce | Proposta | Base esistente |
+|---|---|---|
+| R5.1 Stop senza Stream_Terminated | Pulsante "Stop (timeout)" accanto a Start: la sorgente smette di trasmettere e il ricevitore deve accorgersene dopo 2,5 s | `CStreamServer::RemoveUniverse()` |
+| R5.2 Stream_Terminated senza fermarsi | Invia i 3 pacchetti di terminazione e poi riprende | `OptionsStreamTerminated()` |
+| R5.3 Pausa di N ms | Interrompe l'invio per un tempo inferiore o superiore al timeout | flag di sospensione in `TickLoop` |
+| R5.4 Preview modificabile durante la trasmissione | Il bit Preview si cambia senza fermare la sorgente | `OptionsPreviewData()` |
+| R5.5 Anomalie di sequenza | Pacchetto perso, salto, duplicato, pacchetto vecchio (nella finestra di scarto -20..0), ripartenza da 0 come dopo un riavvio | `DEBUG_DROP_PACKET`, `GetPSeq()` |
+| R5.6 CID manuale | CID impostabile o copiato da un'altra finestra (CID duplicato su più IP) | `sACNSentUniverse::setCID()` |
+| R5.7 Priorità della sorgente non valida | Priorità > 200 nell'intestazione | come R4.2 |
+
+Interfaccia: riquadro "Fault injection" nella Transmit, visibile solo con un'opzione nelle
+Preferenze ("Modalità test avanzata"), per non confondere chi usa lo strumento normalmente.
+
+**Regola da mantenere.** Le iniezioni di guasti non devono violare le regole di `CLAUDE.md`
+quando non sono attive: in particolare, mai Stream_Terminated su un flusso 0xDD a trasmissione
+in corso, salvo che sia proprio l'azione richiesta (R5.2), e in quel caso deve essere chiaro
+nell'interfaccia.
+
+---
+
+## R6 — Acquisizione dell'uscita del DUT
+
+**Obiettivo.** Confrontare automaticamente l'uscita reale del ricevitore con il risultato atteso
+e misurare latenza e sfasamento tra universi.
+
+**Proposta.**
+
+- **Ingresso**, due vie:
+  1. DUT che ritrasmette in sACN o Art-Net: si usa il listener esistente su un'altra interfaccia
+     o un altro universo (sACN subito; Art-Net va aggiunto).
+  2. Uscita DMX fisica: interfaccia USB-DMX in ingresso (per esempio protocollo Enttec DMX USB
+     Pro tramite `QSerialPort`, nuova dipendenza Qt SerialPort).
+- **Confronto**: timeline atteso (R1) contro letto, con tolleranza di tempo; esito nei passi
+  `expect` dello scenario (R2.3).
+- **Misure**: latenza tra invio e cambio in uscita; sfasamento tra universi dello stesso gruppo
+  di sync (con più ingressi DMX).
+
+**Limiti.** Il DMX a frame completo va a circa 44 Hz, quindi la risoluzione delle misure in
+uscita fisica è di circa 23 ms; per misure più fini serve l'uscita in rete del DUT.
+
+---
+
+## R7 — Log e report
+
+- Log dei pacchetti ricevuti con timestamp: sorgente, universo, start code, sequenza, priorità,
+  Sync Address, bit Options (Preview, Stream_Terminated, Force_Synchronization), pacchetti di
+  sync. Esportazione in CSV.
+- Report dell'esecuzione di uno scenario (Markdown o HTML): configurazione, passi, esiti, jitter.
+- Per catture dettagliate resta valido Wireshark (dissector E1.31) e la riproduzione PCAP già
+  presente.
+
+---
+
+## Questioni aperte
+
+1. **Definizione di LTP**: quali varianti usano i ricevitori da testare? Determina le opzioni
+   di R1.2.
+2. **Comportamento del sync prima del primo pacchetto di sync e alla perdita**: verificare sul
+   testo di E1.31-2018 §11 e §6.2.6 prima di implementare R1.1 (la definizione di Force Sync in
+   [universe-synchronization.md](universe-synchronization.md) è riportata a memoria).
+3. **Hardware per R6**: quali interfacce DMX in ingresso sono disponibili, e se i DUT hanno
+   un'uscita sACN/Art-Net.
+4. **Formato degli scenari**: JSON (proposto, nessuna dipendenza in più grazie a `QJsonDocument`)
+   o altro.
+5. **Upstream**: R1 e R5.1 potrebbero interessare anche `docsteer/sacnview`; tenerle separate in
+   commit puliti se si vuole proporle come pull request.
