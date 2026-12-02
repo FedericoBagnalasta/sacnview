@@ -7,6 +7,8 @@ risultati attesi, verificati sul ricevitore di riferimento di sACNView (R1,
 ## Cosa è stato aggiunto
 
 - **Finestra Scenario** (pulsante "Scenario" nella barra a sinistra):
+  - **From Transmit...** salva come scenario la configurazione delle finestre Transmit aperte e lo
+    carica ([scenario-da-transmit.md](scenario-da-transmit.md));
   - **Load...** e **Reload** caricano un file `.json`; gli errori indicano il passo e la chiave;
   - **Runs**: quante esecuzioni consecutive;
   - **Reference receiver merge**: la modalità dello scenario, oppure HTP o LTP al suo posto (per
@@ -148,6 +150,8 @@ all'istante `t` e passa se **tutti** gli indirizzi corrispondono.
 | `ScenarioRun.PapSilentStopFallsBackToSourcePriority` | fase 3b, criterio di accettazione di R4.2: con lo 0xDD sospeso il ricevitore torna alla priorità della sorgente dopo il timeout, e allo 0xDD ripreso torna ai valori per indirizzo |
 | `ScenarioFormat.SourceFaultKeysAndActions` | fase 3c: `pause`, `terminateResume`, `sequence`, `cid` delle sorgenti, priorità fino a 255 |
 | `ScenarioRun.WinningSourcePausedAndTerminated` | fase 3c, criterio di accettazione di R5: la sorgente vincente va in pausa oltre il timeout, poi manda gli Stream_Terminated e riprende; ogni volta vince l'altra sorgente e poi di nuovo la prima |
+| `ScenarioFormat.FromConfiguration` | R2.4: passi e sorgenti generati dalla configurazione delle finestre Transmit, file valido che si rilegge uguale |
+| `ScenarioRun.FromConfigurationRuns` | R2.4: lo scenario generato si esegue e le sorgenti arrivano al ricevitore di riferimento con i loro livelli |
 
 ## Limiti
 
@@ -156,7 +160,7 @@ all'istante `t` e passa se **tutti** gli indirizzi corrispondono.
   timeout può arrivare fino a 500 ms dopo i 2,5 s.
 - Modalità di merge e sync del ricevitore di riferimento valgono per tutto lo scenario e sono le
   Preferenze globali: durante lo scenario anche le Universe View aperte le usano.
-- Non c'è ancora il salvataggio della configurazione delle finestre Transmit come scenario (R2.4).
+- La configurazione delle finestre Transmit si salva come scenario con il pulsante **From Transmit...**, senza controlli `expect` ([scenario-da-transmit.md](scenario-da-transmit.md)); non c'è il percorso inverso.
 - I test usano l'unicast su loopback. Con il multicast sulla stessa macchina conta l'interfaccia
   scelta nelle Preferenze, come per la Universe View.
 - Alla fine di ogni esecuzione il runner toglie i guasti del sync che ha impostato e ferma i suoi sync master. Ogni esecuzione riparte senza sospensioni dei flussi; una pausa o un `terminateResume` ancora in corso a fine esecuzione finisce con lo stop delle sorgenti.

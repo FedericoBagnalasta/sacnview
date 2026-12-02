@@ -31,6 +31,7 @@ class QLineEdit;
 
 class sACNSentUniverse;
 class sACNEffectEngine;
+struct ScenarioSource;
 class ConfigurePerChanPrioDlg;
 
 namespace Ui
@@ -48,6 +49,12 @@ public:
     ~transmitwindow();
     static const int BLINK_TIME = 1000;
     static const int NUM_SLIDERS = 24;
+
+    // Configuration of the window as a scenario source (roadmap R2.4, docs/scenari.md), read from
+    // its controls whether it is sending or not; what a scenario cannot hold goes into notes
+    ScenarioSource scenarioSource(const QString & id, QStringList & notes) const;
+    // Levels of the Sliders and Grid tabs
+    const std::array<quint8, MAX_DMX_ADDRESS> & levels() const { return m_levels; }
 protected slots:
     void fixSize();
     void on_btnStart_pressed();

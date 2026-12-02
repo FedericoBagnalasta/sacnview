@@ -119,4 +119,12 @@ struct Scenario
 
     static bool load(const QString & fileName, Scenario & scenario, QString & error);
     bool save(const QString & fileName, QString & error) const;
+
+    // Scenario of a source configuration (roadmap R2.4, "Save Transmit windows" in the Scenario
+    // window): every source starts at t = 0 with its levels (one levels step per run of equal
+    // non-zero values, up to its slot count) and stops after holdMs. levels[i] belongs to sources[i].
+    static Scenario fromConfiguration(
+        const std::vector<ScenarioSource> & sources,
+        const std::vector<std::array<quint8, MAX_DMX_ADDRESS>> & levels,
+        qint64 holdMs);
 };

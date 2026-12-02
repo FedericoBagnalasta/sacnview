@@ -24,6 +24,16 @@
       </widget>
      </item>
      <item>
+      <widget class="QPushButton" name="btnFromTransmit">
+       <property name="text">
+        <string>From Transmit...</string>
+       </property>
+       <property name="toolTip">
+        <string>Save the configuration of the open Transmit windows as a scenario (sources, levels and per-address priorities), then load it</string>
+       </property>
+      </widget>
+     </item>
+     <item>
       <widget class="QPushButton" name="btnReload">
        <property name="text">
         <string>Reload</string>

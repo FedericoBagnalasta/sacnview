@@ -19,6 +19,7 @@
 #include "configureperchanpriodlg.h"
 #include "consts.h"
 #include "preferences.h"
+#include "scenario.h"
 #include "sacn/ACNShare/ipaddr.h"
 #include "sacn/sacneffectengine.h"
 #include "sacn/streamingacn.h"
@@ -1320,4 +1321,54 @@ void transmitwindow::updateFadeRangePap()
         fadeRangePap[address] = m_perAddressPriorities[address];
     }
     m_sender->setPerChannelPriorities(fadeRangePap.data());
+}
+
+ScenarioSource transmitwindow::scenarioSource(const QString & id, QStringList & notes) const
+{
+    ScenarioSource s;
+    s.id = id;
+    const QString name = ui->leSourceName->text().trimmed();
+    s.name = name.isEmpty() ? id : name;
+    s.universe = static_cast<quint16>(ui->sbUniverse->value());
+    s.priority = static_cast<quint8>(ui->sbPriority->value());
+    s.priorityMode = ui->cbPriorityMode->currentIndex() == static_cast<int>(PriorityMode::PER_ADDRESS)
+        ? PriorityMode::PER_ADDRESS
+        : PriorityMode::PER_SOURCE;
+    s.pap = m_perAddressPriorities;
+    s.slotCount = static_cast<quint16>(ui->sbSlotCount->value());
+    s.preview = ui->cbBlind->isChecked();
+
+    const QString who = QStringLiteral("%1 (\"%2\", universe %3)").arg(id, s.name).arg(s.universe);
+    if (!ui->rbRatified->isChecked()) notes << tr("%1: saved as E1.31 ratified (scenarios use only that protocol)").arg(who);
+    if (ui->cbSync->isChecked() && ui->rbRatified->isChecked())
+    {
+        s.sync = static_cast<quint16>(ui->sbSyncUniverse->value());
+        s.forceSync = ui->btnForceSync->isChecked();
+    }
+    if (ui->rbUnicast->isChecked())
+    {
+        const QHostAddress unicast(ui->leUnicastAddress->text().trimmed());
+        if (!unicast.isNull() && unicast.protocol() == QAbstractSocket::IPv4Protocol)
+            s.unicast = unicast;
+        else
+            notes << tr("%1: unicast address not valid, saved as multicast").arg(who);
+    }
+
+    // Advanced PAP settings (kept by the source, also when it is not sending)
+    if (m_sender)
+    {
+        s.dmxStartDelay = m_sender->dmxStartDelay();
+        s.papSlotCount = m_sender->papSlotCount();
+        s.papRate = m_sender->papRate();
+    }
+
+    switch (ui->tabWidget->currentIndex())
+    {
+        case tabEffects: notes << tr("%1: the effect is not saved, only the levels of the Sliders tab").arg(who); break;
+        case tabChannelCheck:
+            notes << tr("%1: the channel check is not saved, only the levels of the Sliders tab").arg(who);
+            break;
+        default: break;
+    }
+    return s;
 }

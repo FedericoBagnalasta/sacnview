@@ -59,7 +59,7 @@ Voci piccole e indipendenti, da fare anche prima di R1/R2. Stato dopo la fase 1:
 
 1. **Fase 0** — R0 (completata).
 2. **Fase 1** — Quick win + R1 (ricevitore di riferimento) (completata; R3.1 fatto nella fase 3a).
-3. **Fase 2** — R2 (sequencer), usando R1 per verificare gli scenari su loopback (completata, salvo il salvataggio della configurazione delle finestre Transmit).
+3. **Fase 2** — R2 (sequencer), usando R1 per verificare gli scenari su loopback (completata; il salvataggio della configurazione delle finestre Transmit è arrivato dopo la fase 3).
 4. **Fase 3** — R3, R4, R5 (le azioni di fault injection diventano anche azioni dello scenario), in tre commit: 3a R3, 3b R4 e 3c R5, tutte completate.
 5. **Fase 4** — R7 (R6 rimandata, possibile in futuro).
 
@@ -151,7 +151,7 @@ scelte sono in [scelte-implementative.md](scelte-implementative.md), sezione "Sc
 | R2.2 Esecuzione con tempi previsti ed effettivi | fatto (cambi con `SetUniverseDirty()`, non `SendUniverseNow()`) |
 | R2.3 Verifica sul ricevitore di riferimento, esito per passo e complessivo | fatto (controllo istantaneo) |
 | R2.4 Finestra Scenario: carica, avvia, ferma, ripeti, avanzamento, log, report | fatto |
-| R2.4 Salvataggio della configurazione delle finestre Transmit come scenario | da fare |
+| R2.4 Salvataggio della configurazione delle finestre Transmit come scenario | fatto (pulsante From Transmit... nella finestra Scenario, [scenario-da-transmit.md](scenario-da-transmit.md)) |
 | Azioni di fault injection | R3 fatto (fase 3a: `syncFault`, `syncSkip`, `syncMaster`); R4 fatto (fase 3b: `papSuspend`, `dmxSuspend`, chiavi PAP delle sorgenti); R5 fatto (fase 3c: `pause`, `terminateResume`, `sequence`, `cid` delle sorgenti, priorità fino a 255) |
 
 **Obiettivo.** Descrivere un test come file e rieseguirlo identico: più sorgenti, azioni a tempi

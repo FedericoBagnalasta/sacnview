@@ -40,6 +40,7 @@ public:
 
 private slots:
     void on_btnLoad_clicked();
+    void on_btnFromTransmit_clicked();
     void on_btnReload_clicked();
     void on_btnStart_clicked();
     void on_btnStop_clicked();

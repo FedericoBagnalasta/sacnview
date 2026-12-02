@@ -124,7 +124,11 @@ Codice: `src/scenario/*`, `src/ui/scenariowindow.*`. Documento: [scenari.md](sce
 | P9 | Runner in un thread dedicato a priorità massima, con `Qt::PreciseTimer`; passi allo stesso tempo nell'ordine del file; ritardo registrato per ogni passo | A | `ScenarioWindow`, `ScenarioRunner` |
 | P10 | I cambi usano `SetUniverseDirty()` (il ciclo di trasmissione su Windows non dorme), non `SendUniverseNow()` indicato nella roadmap | A | `sACNSentUniverse` |
 | P11 | I controlli leggono i listener dell'applicazione (`sACNManager`), gli stessi della Universe View | A | `ListenerReceiver` |
-| P12 | Salvataggio della configurazione delle finestre Transmit come scenario: rimandato | A | — |
+| P12 | Salvataggio della configurazione delle finestre Transmit come scenario: pulsante **From Transmit...** nella finestra Scenario (non un pulsante della barra principale); tutte le finestre Transmit aperte, in ordine di creazione, come sorgenti `T1`, `T2`, ... | A | `ScenarioWindow::on_btnFromTransmit_clicked()` |
+| P13 | Scenario generato: `start` di tutte le sorgenti a 0 ms, un passo `levels` per ogni tratto di valori uguali diversi da 0 (fino allo Slot Count), `stop` con Stream_Terminated dopo 10 s; nessun controllo `expect` (si aggiungono a mano) | A | `Scenario::fromConfiguration()` |
+| P14 | Livelli salvati = quelli delle schede Sliders e Grid; effetti e channel check non si salvano (nota nel log) | A | `transmitwindow::scenarioSource()` |
+| P15 | Il CID della finestra non viene salvato: lo scenario crea i suoi, così non si duplica il CID se le finestre trasmettono ancora | A | `transmitwindow::scenarioSource()` |
+| P16 | Draft e Pathway Secure salvati come E1.31 ratified; frequenze minima e massima della finestra non salvate; merge e sync del ricevitore presi dalle Preferenze | A | `transmitwindow::scenarioSource()`, `ScenarioWindow` |
 
 ## Fault injection sul sync (fase 3a)
 
@@ -221,3 +225,4 @@ ordine di impatto stimato:
 | 2 dicembre 2026 | Fase 3a: scelte della fault injection sul sync (F1-F13), tutte arbitrarie; X2 aggiornata |
 | 2 dicembre 2026 | Fase 3b: scelte del completamento PAP (K1-K10 arbitrarie, K11 ereditata e aggiunta a "Da rivedere") |
 | 2 dicembre 2026 | Fase 3c: scelte della fault injection sulle sorgenti (G1-G11), tutte arbitrarie |
+| 2 dicembre 2026 | Salvataggio della configurazione delle finestre Transmit come scenario: P12 aggiornata, P13-P16 nuove, tutte arbitrarie |

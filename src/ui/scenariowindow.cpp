@@ -16,6 +16,7 @@
 #include "ui_scenariowindow.h"
 
 #include "sacnsender.h"
+#include "transmitwindow.h"
 
 #include <QDateTime>
 #include <QDir>
@@ -23,6 +24,8 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QHeaderView>
+#include <QMdiArea>
+#include <QMdiSubWindow>
 #include <QMessageBox>
 #include <QSaveFile>
 #include <QTextStream>
@@ -86,6 +89,7 @@ void ScenarioWindow::updateControls()
     const bool running = m_runner && m_runner->isRunning();
     ui->btnLoad->setEnabled(!running);
     ui->btnReload->setEnabled(!running && !m_fileName.isEmpty());
+    ui->btnFromTransmit->setEnabled(!running);
     ui->btnStart->setEnabled(!running && m_loaded && !m_scenario.steps.empty());
     ui->btnStop->setEnabled(running);
     ui->sbRuns->setEnabled(!running);
@@ -103,6 +107,59 @@ void ScenarioWindow::on_btnLoad_clicked()
     if (!fileName.isEmpty()) loadFile(fileName);
 }
 
+
+void ScenarioWindow::on_btnFromTransmit_clicked()
+{
+    // The Transmit windows open in the same MDI area, in creation order
+    QMdiArea * area = nullptr;
+    for (QWidget * w = parentWidget(); w && !area; w = w->parentWidget()) area = qobject_cast<QMdiArea *>(w);
+    QList<const transmitwindow *> windows;
+    if (area)
+        for (QMdiSubWindow * sub : area->subWindowList(QMdiArea::CreationOrder))
+            if (const auto * tx = qobject_cast<const transmitwindow *>(sub->widget())) windows << tx;
+    if (windows.isEmpty())
+    {
+        QMessageBox::information(this, tr("From Transmit"), tr("No Transmit window is open."));
+        return;
+    }
+
+    // Sources T1, T2, ... started at t = 0 with their levels, stopped after kHoldMs
+    constexpr qint64 kHoldMs = 10000;
+    std::vector<ScenarioSource> sources;
+    std::vector<std::array<quint8, MAX_DMX_ADDRESS>> levels;
+    QStringList notes;
+    for (const auto * tx : std::as_const(windows))
+    {
+        sources.push_back(tx->scenarioSource(QStringLiteral("T%1").arg(sources.size() + 1), notes));
+        levels.push_back(tx->levels());
+    }
+    Scenario scenario = Scenario::fromConfiguration(sources, levels, kHoldMs);
+    scenario.name = tr("Transmit windows");
+    scenario.description = tr("Saved from %n Transmit window(s) on %1: start at 0 ms, stop at %2 ms.", nullptr, static_cast<int>(windows.size()))
+                               .arg(QDateTime::currentDateTime().toString(Qt::ISODate))
+                               .arg(kHoldMs);
+    scenario.merge = Preferences::Instance().GetRxMergeMode();
+    scenario.applySync = Preferences::Instance().GetRxApplySync();
+
+    const QString fileName = QFileDialog::getSaveFileName(
+        this,
+        tr("Save Transmit windows as Scenario"),
+        m_fileName.isEmpty() ? QStringLiteral("transmit-windows.json") : QFileInfo(m_fileName).absoluteDir().filePath(QStringLiteral("transmit-windows.json")),
+        tr("Scenario (*.json);;All files (*)"));
+    if (fileName.isEmpty()) return;
+
+    QString error;
+    if (!scenario.save(fileName, error))
+    {
+        QMessageBox::warning(this, tr("From Transmit"), tr("Cannot save %1:\n%2").arg(QFileInfo(fileName).fileName(), error));
+        return;
+    }
+    log(tr("Saved %1 Transmit window(s) as %2").arg(windows.size()).arg(QDir::toNativeSeparators(fileName)));
+    for (const auto & note : std::as_const(notes)) log(tr("Note: %1").arg(note));
+    log(tr("Stop the Transmit windows before running it: otherwise they also send on the same universes."));
+    if (loadFile(fileName) && !notes.isEmpty())
+        QMessageBox::information(this, tr("From Transmit"), tr("Saved, with some notes:\n\n%1").arg(notes.join(QLatin1Char('\n'))));
+}
 void ScenarioWindow::on_btnReload_clicked()
 {
     if (!m_fileName.isEmpty()) loadFile(m_fileName);

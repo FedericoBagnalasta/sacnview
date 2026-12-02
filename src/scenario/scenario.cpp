@@ -723,3 +723,54 @@ bool Scenario::save(const QString & fileName, QString & error) const
     }
     return true;
 }
+
+Scenario Scenario::fromConfiguration(
+    const std::vector<ScenarioSource> & sources,
+    const std::vector<std::array<quint8, MAX_DMX_ADDRESS>> & levels,
+    qint64 holdMs)
+{
+    Scenario scenario;
+    scenario.sources = sources;
+
+    QStringList all;
+    for (const auto & s : sources) all << s.id;
+    if (all.isEmpty()) return scenario;
+
+    ScenarioStep start;
+    start.t = 0;
+    start.type = ScenarioStep::Type::Start;
+    start.sources = all;
+    scenario.steps.push_back(start);
+
+    for (size_t i = 0; i < sources.size() && i < levels.size(); ++i)
+    {
+        const auto & values = levels[i];
+        const int count = std::min<int>(sources[i].slotCount, MAX_DMX_ADDRESS);
+        for (int a = 0; a < count;)
+        {
+            int b = a;
+            while (b + 1 < count && values[b + 1] == values[a]) ++b;
+            if (values[a] != 0) // the levels start at 0
+            {
+                ScenarioStep step;
+                step.t = 0;
+                step.type = ScenarioStep::Type::Levels;
+                step.sources = QStringList{sources[i].id};
+                step.first = static_cast<quint16>(a + 1);
+                step.last = static_cast<quint16>(b + 1);
+                step.value = values[a];
+                scenario.steps.push_back(step);
+            }
+            a = b + 1;
+        }
+    }
+
+    ScenarioStep stop;
+    stop.t = std::max<qint64>(holdMs, 0);
+    stop.type = ScenarioStep::Type::Stop;
+    stop.sources = all;
+    scenario.steps.push_back(stop);
+
+    for (size_t i = 0; i < scenario.steps.size(); ++i) scenario.steps[i].line = static_cast<int>(i);
+    return scenario;
+}

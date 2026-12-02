@@ -15,6 +15,7 @@
 #include <QTimer>
 #include <QUdpSocket>
 
+#include <algorithm>
 #include <map>
 #include <memory>
 
@@ -600,6 +601,112 @@ TEST(ScenarioRun, WinningSourcePausedAndTerminated)
         { "t": 12400, "expect": { "universe": 4330, "range": [1, 4], "value": 10, "source": "A" } }
       ]
     })"));
+    const RunOutcome o = run(scenario, 1);
+    ASSERT_TRUE(o.finished) << "timeout";
+    EXPECT_TRUE(o.allPassed);
+    printFailures(scenario, o);
+}
+
+// -------------------------------------------------------------------------------------------
+// Configuration of the Transmit windows saved as a scenario (roadmap R2.4)
+// -------------------------------------------------------------------------------------------
+
+TEST(ScenarioFormat, FromConfiguration)
+{
+    ScenarioSource a;
+    a.id = QStringLiteral("T1");
+    a.name = QStringLiteral("Desk");
+    a.universe = 7;
+    a.priority = 120;
+    a.priorityMode = PriorityMode::PER_ADDRESS;
+    a.pap.fill(120);
+    std::fill(a.pap.begin(), a.pap.begin() + 10, quint8(200));
+    a.sync = 7001;
+    a.forceSync = true;
+    a.unicast = QHostAddress(QStringLiteral("192.168.1.50"));
+    ScenarioSource b;
+    b.id = QStringLiteral("T2");
+    b.universe = 7;
+    b.slotCount = 20;
+
+    std::array<quint8, MAX_DMX_ADDRESS> la = {};
+    std::fill(la.begin(), la.begin() + 4, quint8(255)); // 1-4 = 255
+    la[9] = 10; // 10 = 10
+    std::array<quint8, MAX_DMX_ADDRESS> lb = {};
+    lb.fill(80); // only 1-20 (slot count)
+
+    const Scenario s = Scenario::fromConfiguration({a, b}, {la, lb}, 10000);
+    ASSERT_EQ(5u, s.steps.size());
+    EXPECT_EQ(ScenarioStep::Type::Start, s.steps[0].type);
+    EXPECT_EQ((QStringList{QStringLiteral("T1"), QStringLiteral("T2")}), s.steps[0].sources);
+    EXPECT_EQ(ScenarioStep::Type::Levels, s.steps[1].type);
+    EXPECT_EQ(1, s.steps[1].first);
+    EXPECT_EQ(4, s.steps[1].last);
+    EXPECT_EQ(255, s.steps[1].value);
+    EXPECT_EQ(10, s.steps[2].first);
+    EXPECT_EQ(10, s.steps[2].last);
+    EXPECT_EQ(10, s.steps[2].value);
+    EXPECT_EQ(QStringList{QStringLiteral("T2")}, s.steps[3].sources);
+    EXPECT_EQ(1, s.steps[3].first);
+    EXPECT_EQ(20, s.steps[3].last) << "levels beyond the slot count are not saved";
+    EXPECT_EQ(ScenarioStep::Type::Stop, s.steps[4].type);
+    EXPECT_EQ(10000, s.steps[4].t);
+    EXPECT_TRUE(s.steps[4].terminate);
+
+    // The file is a valid scenario with the same content
+    Scenario again;
+    QString error;
+    ASSERT_TRUE(Scenario::fromJson(s.toJson(), again, error)) << error.toStdString();
+    EXPECT_EQ(s.toJson(), again.toJson());
+    ASSERT_EQ(2u, again.sources.size());
+    const ScenarioSource & ra = again.sources[0];
+    EXPECT_EQ(QStringLiteral("Desk"), ra.name);
+    EXPECT_EQ(120, ra.priority);
+    EXPECT_EQ(PriorityMode::PER_ADDRESS, ra.priorityMode);
+    EXPECT_EQ(200, ra.pap[0]);
+    EXPECT_EQ(120, ra.pap[10]);
+    EXPECT_EQ(7001, ra.sync);
+    EXPECT_TRUE(ra.forceSync);
+    EXPECT_EQ(QHostAddress(QStringLiteral("192.168.1.50")), ra.unicast);
+    EXPECT_EQ(20, again.sources[1].slotCount);
+}
+
+// The saved configuration runs: both sources reach the reference receiver with their levels
+TEST(ScenarioRun, FromConfigurationRuns)
+{
+    ScenarioSource a;
+    a.id = QStringLiteral("T1");
+    a.universe = 4340;
+    a.priority = 120;
+    a.pap.fill(120);
+    ScenarioSource b;
+    b.id = QStringLiteral("T2");
+    b.universe = 4341;
+    b.pap.fill(100);
+    std::array<quint8, MAX_DMX_ADDRESS> la = {};
+    std::fill(la.begin(), la.begin() + 4, quint8(33));
+    std::array<quint8, MAX_DMX_ADDRESS> lb = {};
+    std::fill(lb.begin(), lb.begin() + 4, quint8(66));
+
+    Scenario s = Scenario::fromConfiguration({a, b}, {la, lb}, 2500);
+    ScenarioStep e;
+    e.t = 2400;
+    e.type = ScenarioStep::Type::Expect;
+    e.universe = 4340;
+    e.first = 1;
+    e.last = 4;
+    e.value = 33;
+    e.winner = QStringLiteral("T1");
+    s.steps.insert(s.steps.end() - 1, e);
+    e.universe = 4341;
+    e.value = 66;
+    e.winner = QStringLiteral("T2");
+    s.steps.insert(s.steps.end() - 1, e);
+
+    // Through the file, as the Scenario window does
+    Scenario scenario;
+    QString error;
+    ASSERT_TRUE(Scenario::fromJson(s.toJson(), scenario, error)) << error.toStdString();
     const RunOutcome o = run(scenario, 1);
     ASSERT_TRUE(o.finished) << "timeout";
     EXPECT_TRUE(o.allPassed);

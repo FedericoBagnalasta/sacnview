@@ -8,7 +8,7 @@ Fork di `docsteer/sacnview`. Lavoro sul branch `feature/universe-sync-tx`. Docum
 - Fault injection sul sync: `CStreamServer::SyncFault` (guasti per indirizzo di sync, applicati nel `TickLoop`), finestra `src/ui/syncfaultwindow.*` (visibile solo con "Advanced test mode" nelle Preferenze).
 - `src/ui/transmitwindow.*` + `ui/transmitwindow.ui` (riquadri Advanced PAP e Source faults costruiti nel codice, `setupAdvancedPap()` e `setupSourceFaults()`, visibili solo in modalità test avanzata come Stop (timeout)), `src/ui/multiuniverse.*`.
 - `src/models/mergeresultexport.*`: CSV del risultato del merge.
-- `src/scenario/scenario.*` (formato JSON) e `src/scenario/scenariorunner.*` (esecuzione, `ScenarioReceiver`); finestra `src/ui/scenariowindow.*`; esempi in `docs/scenari/`.
+- `src/scenario/scenario.*` (formato JSON, `Scenario::fromConfiguration()` per le finestre Transmit salvate come scenario) e `src/scenario/scenariorunner.*` (esecuzione, `ScenarioReceiver`); finestra `src/ui/scenariowindow.*` (pulsante From Transmit..., che legge `transmitwindow::scenarioSource()`); esempi in `docs/scenari/`.
 - `docs/`: un file per funzione + `docs/storico-commit.md`; piano di lavoro in `docs/roadmap.md`; scelte del ricevitore di riferimento (decise, confermate, arbitrarie, ereditate) in `docs/scelte-implementative.md`: aggiornarlo quando una scelta cambia o viene confermata.
 
 ## Regole da rispettare
