@@ -25,6 +25,9 @@
 #include <QtGui>
 #include <array>
 
+class QCheckBox;
+class QGroupBox;
+
 class sACNSentUniverse;
 class sACNEffectEngine;
 class ConfigurePerChanPrioDlg;
@@ -99,6 +102,14 @@ private slots:
     void onConfigurePerChanPrioDlgFinished(int result);
 
 private:
+
+    // Advanced PAP (roadmap R4.2, docs/pap-avanzato.md): fault injection on the 0x00 and 0xDD
+    // streams, shown only in advanced test mode (Preferences)
+    void setupAdvancedPap();
+    void syncAdvancedPap();
+    QGroupBox * m_gbAdvancedPap = nullptr;
+    QCheckBox * m_cbDmxSuspended = nullptr;
+    QCheckBox * m_cbPapSuspended = nullptr;
 
     enum TABS
     {

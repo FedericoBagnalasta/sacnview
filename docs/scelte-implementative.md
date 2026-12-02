@@ -147,6 +147,25 @@ Codice: `CStreamServer` (`src/sacn/sacnsender.*`), `src/sacn/sacnsyncmaster.*`,
 | F12 | "Advanced test mode" nelle Preferenze (spenta di default) mostra la finestra Sync Faults; lo Stop (timeout) resta visibile fino alla fase 3c | A | `MDIMainWindow::applyPrefs()` |
 | F13 | Finestra Sync Faults costruita nel codice (niente `.ui`) e non salvata nel layout delle finestre | A | `SyncFaultWindow` |
 
+## Completamento PAP (fase 3b)
+
+Codice: `CStreamServer` e `sACNSentUniverse` (`src/sacn/sacnsender.*`), `src/ui/multiuniverse.*`,
+`transmitwindow::setupAdvancedPap()`, azioni degli scenari. Documento: [pap-avanzato.md](pap-avanzato.md).
+
+| # | Scelta | Origine | Dove si cambia |
+|---|---|---|---|
+| K1 | La pausa di un flusso (0x00 o 0xDD) è una sospensione nel `TickLoop`, non una rimozione: niente pacchetti né keep-alive, buffer, sequenza e modifiche in attesa conservati; alla ripresa il pacchetto parte subito | A | `CStreamServer::setUniverseSuspended()` |
+| K2 | Le sospensioni finiscono con lo stop della sorgente (anche i riavvii interni); ritardo dello 0x00, Slot Count e frequenza dello 0xDD restano impostati | A | `sACNSentUniverse::stopSending()` |
+| K3 | Stop con un flusso sospeso: i 3 Stream_Terminated escono comunque | A | `CStreamServer::DestroyUniverse()` |
+| K4 | Cambio di Slot Count dello 0xDD durante la trasmissione: lo 0xDD viene rimosso e ricreato senza Stream_Terminated | A | `sACNSentUniverse::setPapSlotCount()` |
+| K5 | La frequenza dello 0xDD è quella di keep-alive (frequenza minima, predefinita 1 Hz, al massimo 100 Hz); i cambi partono comunque subito | A | `setPapRate()`, `CStreamServer::setKeepAliveRate()` |
+| K6 | Ritardo dello 0x00 all'avvio fino a 10 s; una sospensione o ripresa esplicita dello 0x00 lo annulla | A | `setDmxStartDelay()` |
+| K7 | Priorità per indirizzo oltre 200: negli scenari `pap` accetta 0-255; nella UI resta la preferenza esistente "Allow Priorities to exceed 200", senza un controllo dedicato | A | `kMaxPapValue`, `GetTxMaxUiPriority()` |
+| K8 | Priorità 0 per indirizzo: già possibile (editor Per-Address, azione `pap`), nessuna aggiunta | A | — |
+| K9 | Riquadro Advanced PAP costruito nel codice, mostrato o nascosto alla creazione della finestra Transmit secondo la modalità test avanzata | A | `transmitwindow::setupAdvancedPap()` |
+| K10 | Multi Universe: editor PAP modale per riga; valori iniziali = priorità della sorgente alla creazione della riga, come nella Transmit | A | `MultiUniverse::editPerAddressPriorities()` |
+| K11 | Ricevitore di riferimento: una sorgente che invia solo 0xDD non viene persa (lo 0xDD rinnova l'attesa delle priorità) e resta nel merge con gli ultimi livelli | E | `sACNListener::processDatagram()`, `checkSourceExpiration()` |
+
 ## Test
 
 | # | Scelta | Origine |
@@ -170,6 +189,8 @@ ordine di impatto stimato:
 6. **P4 — preroll e attesa dello 0xDD negli scenari**: se il ricevitore in prova non aspetta lo
    0xDD, gli scenari possono anticipare i cambi rispetto a quanto richiede sACNView.
 7. **P5 — controllo istantaneo** senza finestra di tolleranza.
+8. **K11 — sorgente con il solo 0xDD**: il ricevitore di riferimento la tiene nel merge con gli
+   ultimi livelli; un ricevitore che la perde dopo 2,5 s darebbe un risultato diverso.
 
 ## Modifiche al registro
 
@@ -179,3 +200,4 @@ ordine di impatto stimato:
 | 2 dicembre 2026 | Confermata M11 (il cambio di priorità non entra nell'ordine LTP). Tolto l'hold last look (S1, S2, S4): la sorgente esce dal merge al timeout di 2,5 s o subito con Stream_Terminated. Dati Preview mai nel merge (S5, con S5a e S5b arbitrarie) |
 | 2 dicembre 2026 | Fase 2: scelte degli scenari (P1-P12), tutte arbitrarie. Correzioni emerse dagli scenari: ricalcolo immediato al cambio di priorità della sorgente (S8) e Stream_Terminated immediato allo stop (T7) |
 | 2 dicembre 2026 | Fase 3a: scelte della fault injection sul sync (F1-F13), tutte arbitrarie; X2 aggiornata |
+| 2 dicembre 2026 | Fase 3b: scelte del completamento PAP (K1-K10 arbitrarie, K11 ereditata e aggiunta a "Da rivedere") |

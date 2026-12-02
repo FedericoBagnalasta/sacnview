@@ -60,7 +60,7 @@ Voci piccole e indipendenti, da fare anche prima di R1/R2. Stato dopo la fase 1:
 1. **Fase 0** — R0 (completata).
 2. **Fase 1** — Quick win + R1 (ricevitore di riferimento) (completata; R3.1 fatto nella fase 3a).
 3. **Fase 2** — R2 (sequencer), usando R1 per verificare gli scenari su loopback (completata, salvo il salvataggio della configurazione delle finestre Transmit).
-4. **Fase 3** — R3, R4, R5 (le azioni di fault injection diventano anche azioni dello scenario), in tre commit: 3a R3 (completata), 3b R4, 3c R5.
+4. **Fase 3** — R3, R4, R5 (le azioni di fault injection diventano anche azioni dello scenario), in tre commit: 3a R3 (completata), 3b R4 (completata), 3c R5.
 5. **Fase 4** — R6, R7.
 
 ---
@@ -152,7 +152,7 @@ scelte sono in [scelte-implementative.md](scelte-implementative.md), sezione "Sc
 | R2.3 Verifica sul ricevitore di riferimento, esito per passo e complessivo | fatto (controllo istantaneo) |
 | R2.4 Finestra Scenario: carica, avvia, ferma, ripeti, avanzamento, log, report | fatto |
 | R2.4 Salvataggio della configurazione delle finestre Transmit come scenario | da fare |
-| Azioni di fault injection | R3 fatto (fase 3a: `syncFault`, `syncSkip`, `syncMaster`); R4 e R5 con le fasi 3b e 3c |
+| Azioni di fault injection | R3 fatto (fase 3a: `syncFault`, `syncSkip`, `syncMaster`); R4 fatto (fase 3b: `papSuspend`, `dmxSuspend`, chiavi PAP delle sorgenti); R5 con la fase 3c |
 
 **Obiettivo.** Descrivere un test come file e rieseguirlo identico: più sorgenti, azioni a tempi
 precisi, risultati attesi.
@@ -261,6 +261,23 @@ sync produce il comportamento atteso secondo il bit Force Sync.
 ---
 
 ## R4 — Completamento PAP
+
+**Stato: completata nella fase 3b** (vedi [pap-avanzato.md](pap-avanzato.md)): Priority Mode e
+priorità per indirizzo nella Multi Universe, riquadro Advanced PAP nella Transmit (modalità test
+avanzata) e chiavi e azioni degli scenari. Il criterio di accettazione è un test in CI
+(`ScenarioRun.PapSilentStopFallsBackToSourcePriority`). Le scelte sono in
+[scelte-implementative.md](scelte-implementative.md) (K1-K11).
+
+| Voce | Stato |
+|---|---|
+| R4.1 Priority Mode e priorità per indirizzo nella Multi Universe | fatto (Force Sync già nella fase 1) |
+| R4.2 Stop silenzioso dello 0xDD | fatto (Suspend 0xDD, `papSuspend`) |
+| R4.2 Solo 0xDD | fatto (Suspend 0x00, `dmxSuspend`) |
+| R4.2 0xDD prima dello 0x00 | fatto (0x00 start delay, `dmxStartDelay`) |
+| R4.2 Slot Count dello 0xDD diverso | fatto (`papSlotCount`) |
+| R4.2 Priorità 0 su alcuni indirizzi | già possibile (editor Per-Address, `pap`) |
+| R4.2 Priorità oltre 200 | negli scenari `pap` fino a 255; nella UI con la preferenza esistente |
+| R4.2 Frequenza dello 0xDD | fatto (keep-alive, `papRate`) |
 
 ### R4.1 PAP e Force Sync nella Multi Universe
 

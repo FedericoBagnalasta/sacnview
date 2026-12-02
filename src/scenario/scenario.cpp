@@ -26,6 +26,8 @@
 namespace
 {
     constexpr int kMaxUniverse = 63999;
+    // Per-address priorities: 201-255 are invalid in E1.31, allowed on purpose (fault injection R4.2)
+    constexpr int kMaxPapValue = 255;
 
     QString typeName(ScenarioStep::Type type)
     {
@@ -40,6 +42,8 @@ namespace
             case ScenarioStep::Type::Sync: return QStringLiteral("sync");
             case ScenarioStep::Type::ForceSync: return QStringLiteral("forceSync");
             case ScenarioStep::Type::Preview: return QStringLiteral("preview");
+            case ScenarioStep::Type::PapSuspend: return QStringLiteral("papSuspend");
+            case ScenarioStep::Type::DmxSuspend: return QStringLiteral("dmxSuspend");
             case ScenarioStep::Type::SyncFault: return QStringLiteral("syncFault");
             case ScenarioStep::Type::SyncSkip: return QStringLiteral("syncSkip");
             case ScenarioStep::Type::SyncMaster: return QStringLiteral("syncMaster");
@@ -211,6 +215,8 @@ QString ScenarioStep::describe() const
         case Type::Sync: return QStringLiteral("sync %1 = %2").arg(who).arg(syncAddress);
         case Type::ForceSync: return QStringLiteral("forceSync %1 = %2").arg(who, flag ? QStringLiteral("on") : QStringLiteral("off"));
         case Type::Preview: return QStringLiteral("preview %1 = %2").arg(who, flag ? QStringLiteral("on") : QStringLiteral("off"));
+        case Type::PapSuspend: return QStringLiteral("papSuspend %1 = %2").arg(who, flag ? QStringLiteral("on") : QStringLiteral("off"));
+        case Type::DmxSuspend: return QStringLiteral("dmxSuspend %1 = %2").arg(who, flag ? QStringLiteral("on") : QStringLiteral("off"));
         case Type::SyncFault:
         {
             const CStreamServer::SyncFault & f = syncFault;
@@ -319,7 +325,7 @@ bool Scenario::fromJson(const QByteArray & json, Scenario & scenario, QString & 
             break;
         }
         const QJsonObject o = it.value().toObject();
-        r.checkKeys(o, where, {"name", "universe", "priority", "priorityMode", "pap", "sync", "forceSync", "slotCount", "unicast", "preview"});
+        r.checkKeys(o, where, {"name", "universe", "priority", "priorityMode", "pap", "sync", "forceSync", "slotCount", "unicast", "preview", "dmxStartDelay", "papSlotCount", "papRate"});
 
         ScenarioSource s;
         s.id = it.key();
@@ -335,7 +341,7 @@ bool Scenario::fromJson(const QByteArray & json, Scenario & scenario, QString & 
             if (pap.isDouble())
             {
                 QJsonObject wrap{{QStringLiteral("value"), pap}};
-                s.pap.fill(static_cast<quint8>(r.integer(wrap, QStringLiteral("value"), where + QStringLiteral(" pap"), 0, MAX_SACN_PRIORITY, s.priority)));
+                s.pap.fill(static_cast<quint8>(r.integer(wrap, QStringLiteral("value"), where + QStringLiteral(" pap"), 0, kMaxPapValue, s.priority)));
             }
             else if (pap.isArray())
             {
@@ -347,7 +353,7 @@ bool Scenario::fromJson(const QByteArray & json, Scenario & scenario, QString & 
                     r.checkKeys(run, w, {"range", "address", "value"});
                     quint16 first, last;
                     r.range(run, w, first, last);
-                    const int value = r.integer(run, QStringLiteral("value"), w, 0, MAX_SACN_PRIORITY, 0, true);
+                    const int value = r.integer(run, QStringLiteral("value"), w, 0, kMaxPapValue, 0, true);
                     if (r.ok()) std::fill(s.pap.begin() + first - 1, s.pap.begin() + last, static_cast<quint8>(value));
                 }
             }
@@ -365,6 +371,9 @@ bool Scenario::fromJson(const QByteArray & json, Scenario & scenario, QString & 
                 r.fail(where, QStringLiteral("\"unicast\" must be an IPv4 address"));
         }
         s.preview = r.boolean(o, QStringLiteral("preview"), where, false);
+        s.dmxStartDelay = r.integer(o, QStringLiteral("dmxStartDelay"), where, 0, 10000, 0);
+        s.papSlotCount = static_cast<quint16>(r.integer(o, QStringLiteral("papSlotCount"), where, 0, MAX_DMX_ADDRESS, 0));
+        s.papRate = r.number(o, QStringLiteral("papRate"), where, 0, 100, 0);
         scenario.sources.push_back(s);
     }
 
@@ -416,7 +425,7 @@ bool Scenario::fromJson(const QByteArray & json, Scenario & scenario, QString & 
         }
 
         const QString action = r.string(o, QStringLiteral("do"), where);
-        const QStringList actions = {"start", "stop", "levels", "priority", "pap", "priorityMode", "sync", "forceSync", "preview", "syncFault", "syncSkip", "syncMaster"};
+        const QStringList actions = {"start", "stop", "levels", "priority", "pap", "priorityMode", "sync", "forceSync", "preview", "papSuspend", "dmxSuspend", "syncFault", "syncSkip", "syncMaster"};
         const int actionIndex = static_cast<int>(actions.indexOf(action));
         if (actionIndex < 0)
         {
@@ -459,7 +468,7 @@ bool Scenario::fromJson(const QByteArray & json, Scenario & scenario, QString & 
             case ScenarioStep::Type::Pap:
                 r.checkKeys(o, where, {"t", "do", "source", "range", "address", "value"});
                 r.range(o, where, step.first, step.last);
-                step.value = r.integer(o, QStringLiteral("value"), where, 0, MAX_SACN_PRIORITY, 0, true);
+                step.value = r.integer(o, QStringLiteral("value"), where, 0, kMaxPapValue, 0, true);
                 break;
             case ScenarioStep::Type::PriorityMode:
                 r.checkKeys(o, where, {"t", "do", "source", "mode"});
@@ -471,6 +480,8 @@ bool Scenario::fromJson(const QByteArray & json, Scenario & scenario, QString & 
                 break;
             case ScenarioStep::Type::ForceSync:
             case ScenarioStep::Type::Preview:
+            case ScenarioStep::Type::PapSuspend:
+            case ScenarioStep::Type::DmxSuspend:
                 r.checkKeys(o, where, {"t", "do", "source", "value"});
                 step.flag = r.boolean(o, QStringLiteral("value"), where, false, true);
                 break;
@@ -563,6 +574,9 @@ QByteArray Scenario::toJson() const
         if (s.slotCount != MAX_DMX_ADDRESS) o.insert(QStringLiteral("slotCount"), s.slotCount);
         if (!s.unicast.isNull()) o.insert(QStringLiteral("unicast"), s.unicast.toString());
         if (s.preview) o.insert(QStringLiteral("preview"), true);
+        if (s.dmxStartDelay) o.insert(QStringLiteral("dmxStartDelay"), s.dmxStartDelay);
+        if (s.papSlotCount) o.insert(QStringLiteral("papSlotCount"), s.papSlotCount);
+        if (s.papRate > 0) o.insert(QStringLiteral("papRate"), s.papRate);
         sourcesJson.insert(s.id, o);
     }
     root.insert(QStringLiteral("sources"), sourcesJson);
@@ -608,7 +622,9 @@ QByteArray Scenario::toJson() const
                 case ScenarioStep::Type::PriorityMode: o.insert(QStringLiteral("mode"), modeName(step.mode)); break;
                 case ScenarioStep::Type::Sync: o.insert(QStringLiteral("address"), step.syncAddress); break;
                 case ScenarioStep::Type::ForceSync:
-                case ScenarioStep::Type::Preview: o.insert(QStringLiteral("value"), step.flag); break;
+                case ScenarioStep::Type::Preview:
+                case ScenarioStep::Type::PapSuspend:
+                case ScenarioStep::Type::DmxSuspend: o.insert(QStringLiteral("value"), step.flag); break;
                 case ScenarioStep::Type::SyncFault:
                 {
                     const CStreamServer::SyncFault & f = step.syncFault;

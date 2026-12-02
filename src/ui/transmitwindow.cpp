@@ -23,6 +23,12 @@
 #include "sacn/sacneffectengine.h"
 #include "sacn/streamingacn.h"
 #include <QButtonGroup>
+#include <QCheckBox>
+#include <QDoubleSpinBox>
+#include <QFormLayout>
+#include <QGroupBox>
+#include <QSignalBlocker>
+#include <QSpinBox>
 #include <QMessageBox>
 #include <QSet>
 #include <QToolButton>
@@ -272,6 +278,8 @@ transmitwindow::transmitwindow(int universe, QWidget * parent)
         m_sender = sACNManager::Instance().getSender(ui->sbUniverse->value());
         connect(m_sender.data(), &sACNSentUniverse::sendingTimeout, this, &transmitwindow::sourceTimeout);
     }
+    setupAdvancedPap();
+
     if (!m_fxEngine)
     {
         m_fxEngine = new sACNEffectEngine(m_sender);
@@ -300,6 +308,73 @@ transmitwindow::transmitwindow(int universe, QWidget * parent)
         m_fxEngine->setRange(ui->sbFadeRangeStart->value() - 1, ui->sbFadeRangeEnd->value() - 1);
         ui->btnFxStart->setEnabled(true);
     }
+}
+
+void transmitwindow::setupAdvancedPap()
+{
+    m_gbAdvancedPap = new QGroupBox(tr("Advanced PAP (test, not E1.31 compliant)"), ui->gbSource);
+    auto * form = new QFormLayout(m_gbAdvancedPap);
+
+    m_cbDmxSuspended = new QCheckBox(tr("Suspend 0x00 data (only 0xDD is sent)"), m_gbAdvancedPap);
+    m_cbDmxSuspended->setToolTip(tr("No level packets, no Stream_Terminated: receivers see a data loss after their timeout"));
+    form->addRow(m_cbDmxSuspended);
+    m_cbPapSuspended = new QCheckBox(tr("Suspend 0xDD priorities (silent stop, no handover)"), m_gbAdvancedPap);
+    m_cbPapSuspended->setToolTip(tr("Receivers go back to the per-source priority after their 0xDD timeout"));
+    form->addRow(m_cbPapSuspended);
+
+    auto * sbDelay = new QSpinBox(m_gbAdvancedPap);
+    sbDelay->setRange(0, 10000);
+    sbDelay->setSuffix(tr(" ms"));
+    sbDelay->setSpecialValueText(tr("none"));
+    sbDelay->setValue(m_sender->dmxStartDelay());
+    sbDelay->setToolTip(tr("At Start the 0x00 data wait this long: the 0xDD priorities go out first"));
+    form->addRow(tr("0x00 start delay"), sbDelay);
+
+    auto * sbPapSlots = new QSpinBox(m_gbAdvancedPap);
+    sbPapSlots->setRange(0, MAX_DMX_ADDRESS);
+    sbPapSlots->setSpecialValueText(tr("as 0x00"));
+    sbPapSlots->setValue(m_sender->papSlotCount());
+    sbPapSlots->setToolTip(tr("Slot count of the 0xDD packets, different from the 0x00 slot count"));
+    form->addRow(tr("0xDD slot count"), sbPapSlots);
+
+    auto * sbPapRate = new QDoubleSpinBox(m_gbAdvancedPap);
+    sbPapRate->setRange(0, 100);
+    sbPapRate->setDecimals(1);
+    sbPapRate->setSuffix(tr(" Hz"));
+    sbPapRate->setSpecialValueText(tr("default"));
+    sbPapRate->setValue(m_sender->papRate());
+    sbPapRate->setToolTip(tr("Keep-alive rate of the 0xDD packets (changes are sent at once anyway)"));
+    form->addRow(tr("0xDD keep-alive rate"), sbPapRate);
+
+    auto * note = new QLabel(
+        tr("Priority 0 = address not used by this source (Per-Address editor). Priorities above 200: "
+           "enable \"Allow Priorities to exceed 200\" in the Preferences."),
+        m_gbAdvancedPap);
+    note->setWordWrap(true);
+    form->addRow(note);
+
+    connect(m_cbDmxSuspended, &QCheckBox::toggled, this, [this](bool on) { m_sender->setDmxSuspended(on); });
+    connect(m_cbPapSuspended, &QCheckBox::toggled, this, [this](bool on) { m_sender->setPapSuspended(on); });
+    connect(sbDelay, qOverload<int>(&QSpinBox::valueChanged), this, [this](int ms) { m_sender->setDmxStartDelay(ms); });
+    connect(sbPapSlots, qOverload<int>(&QSpinBox::valueChanged), this, [this](int n) {
+        m_sender->setPapSlotCount(static_cast<quint16>(n));
+    });
+    connect(sbPapRate, qOverload<double>(&QDoubleSpinBox::valueChanged), this, [this](double hz) {
+        m_sender->setPapRate(static_cast<float>(hz));
+    });
+
+    ui->gbSource->layout()->addWidget(m_gbAdvancedPap);
+    m_gbAdvancedPap->setVisible(Preferences::Instance().GetAdvancedTestMode());
+}
+
+void transmitwindow::syncAdvancedPap()
+{
+    // The suspensions end with the transmission (sACNSentUniverse::stopSending)
+    if (!m_gbAdvancedPap || !m_sender) return;
+    const QSignalBlocker b1(m_cbDmxSuspended);
+    const QSignalBlocker b2(m_cbPapSuspended);
+    m_cbDmxSuspended->setChecked(m_sender->isDmxSuspended());
+    m_cbPapSuspended->setChecked(m_sender->isPapSuspended());
 }
 
 void transmitwindow::fixSize()
@@ -403,6 +478,7 @@ void transmitwindow::setUniverseOptsEnabled(bool enabled)
     {
         ui->btnStart->setText(tr("Start"));
         on_cbPriorityMode_currentIndexChanged(ui->cbPriorityMode->currentIndex());
+        syncAdvancedPap();
         // Re-enabling the children one by one loses their own conditions: restore them
         updateSyncControls();
     }

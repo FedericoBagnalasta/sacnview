@@ -62,12 +62,15 @@ Le Preferenze di ricezione vengono impostate all'avvio e ripristinate alla fine.
 | `name` | nome sulla rete | l'identificativo |
 | `priority` | 0-200 | 100 |
 | `priorityMode` | `"perSource"`, `"perAddress"` (0xDD) | `"perSource"` |
-| `pap` | priorità per indirizzo: un numero (tutti gli indirizzi) o una lista di `{ "range": [da, a] \| "address": n, "value": 0-200 }` | `priority` su tutti |
+| `pap` | priorità per indirizzo: un numero (tutti gli indirizzi) o una lista di `{ "range": [da, a] \| "address": n, "value": 0-255 }` (201-255 non valide in E1.31, ammesse per i test) | `priority` su tutti |
 | `sync` | indirizzo di sync, 0 = nessuno | 0 |
 | `forceSync` | bit Force_Synchronization | `false` |
 | `slotCount` | 1-512 | 512 |
 | `unicast` | indirizzo IPv4; assente = multicast | multicast |
 | `preview` | bit Preview_Data all'avvio | `false` |
+| `dmxStartDelay` | ms di attesa dello 0x00 all'avvio (lo 0xDD parte prima) | 0 |
+| `papSlotCount` | Slot Count dello 0xDD (0 = come `slotCount`) | 0 |
+| `papRate` | keep-alive dello 0xDD in Hz (0 = predefinito, 1 Hz) | 0 |
 
 **`steps`**: ogni passo ha `t`, in ms dall'inizio dell'esecuzione, e `do` (azione) oppure `expect`
 (controllo). I passi vengono ordinati per tempo; a parità di tempo vale l'ordine nel file.
@@ -80,11 +83,13 @@ Le Preferenze di ricezione vengono impostate all'avvio e ripristinate alla fine.
 | `stop` | `source`, `terminate` (default `true`) | ferma; con `false` senza Stream_Terminated (il ricevitore perde la sorgente al timeout) |
 | `levels` | `source`, `range`/`address`, `value` 0-255 | imposta i livelli |
 | `priority` | `source`, `value` 0-200 | priorità della sorgente |
-| `pap` | `source`, `range`/`address`, `value` 0-200 | priorità per indirizzo (inviate in `perAddress`) |
+| `pap` | `source`, `range`/`address`, `value` 0-255 | priorità per indirizzo (inviate in `perAddress`; 201-255 non valide in E1.31, ammesse per i test) |
 | `priorityMode` | `source`, `mode` | `"perSource"` / `"perAddress"`, con il passaggio senza interruzioni già esistente |
 | `sync` | `source`, `address` | indirizzo di sync (0 = nessuno) |
 | `forceSync` | `source`, `value` | bit Force_Synchronization |
 | `preview` | `source`, `value` | bit Preview_Data |
+| `papSuspend` | `source`, `value` | sospende (`true`) o riprende lo 0xDD, senza passaggio a valori piatti (fase 3b, [pap-avanzato.md](pap-avanzato.md)) |
+| `dmxSuspend` | `source`, `value` | sospende o riprende lo 0x00: la sorgente invia solo lo 0xDD |
 | `syncFault` | `address`, `suspended`, `everyN`, `rate`, `delay`, `beforeData`, `duplicate`, `sourceCid` (senza `source`) | guasti del sync trasmesso per l'indirizzo; le chiavi assenti valgono "nessun guasto" (fase 3a, [fault-injection-sync.md](fault-injection-sync.md)) |
 | `syncSkip` | `address`, `value` 1-255 | salto di sequenza del prossimo sync dell'indirizzo |
 | `syncMaster` | `address`, `rate` (Hz, 0 = stop), `unicast` | sync master autonomo dello scenario |
@@ -135,6 +140,8 @@ all'istante `t` e passa se **tutti** gli indirizzi corrispondono.
 | `ScenarioRun.PriorityPreviewAndStopActions` | priorità, preview e stop arrivano al ricevitore e cambiano il vincitore |
 | `ScenarioFormat.SyncFaultActions` | fase 3a: lettura, scrittura ed errori di `syncFault`, `syncSkip`, `syncMaster` |
 | `ScenarioRun.SyncSuspendedForceSyncZeroAndOne` | fase 3a, criterio di accettazione di R3: sync sospeso, Force_Sync 1 esce dal sync alla perdita, Force_Sync 0 trattiene fino al ritorno del sync; guasti tolti alla fine |
+| `ScenarioFormat.AdvancedPapKeysAndActions` | fase 3b: chiavi PAP delle sorgenti, `papSuspend`, `dmxSuspend`, `pap` fino a 255 |
+| `ScenarioRun.PapSilentStopFallsBackToSourcePriority` | fase 3b, criterio di accettazione di R4.2: con lo 0xDD sospeso il ricevitore torna alla priorità della sorgente dopo il timeout, e allo 0xDD ripreso torna ai valori per indirizzo |
 
 ## Limiti
 
@@ -146,6 +153,6 @@ all'istante `t` e passa se **tutti** gli indirizzi corrispondono.
 - Non c'è ancora il salvataggio della configurazione delle finestre Transmit come scenario (R2.4).
 - I test usano l'unicast su loopback. Con il multicast sulla stessa macchina conta l'interfaccia
   scelta nelle Preferenze, come per la Universe View.
-- Alla fine di ogni esecuzione il runner toglie i guasti del sync che ha impostato e ferma i suoi sync master. Le azioni di fault injection di R4 e R5 arriveranno con le fasi 3b e 3c.
+- Alla fine di ogni esecuzione il runner toglie i guasti del sync che ha impostato e ferma i suoi sync master. Ogni esecuzione riparte senza sospensioni dei flussi. Le azioni di fault injection di R5 arriveranno con la fase 3c.
 - Le scelte arbitrarie sono in [scelte-implementative.md](scelte-implementative.md), sezione
   "Scenari".

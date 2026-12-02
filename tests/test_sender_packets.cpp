@@ -1107,3 +1107,149 @@ TEST_F(SenderPackets, SyncMasterStandalone)
     }
     expectContinuousSequence(syncs);
 }
+
+// -------------------------------------------------------------------------------------------
+// Advanced PAP: fault injection on the 0x00 and 0xDD streams (roadmap R4.2, docs/pap-avanzato.md)
+// -------------------------------------------------------------------------------------------
+
+// Silent stop of the 0xDD stream: no 0xDD, no Stream_Terminated, the levels go on; back at once
+TEST_F(SenderPackets, PapSuspendIsSilentAndKeepsDmx)
+{
+    auto & s = makeSource(3601);
+    auto pap = papPattern(150, 50);
+    s.setPerChannelPriorities(pap.data());
+    s.setPriorityMode(PriorityMode::PER_ADDRESS);
+    s.startSending();
+    m_capture->pump(800);
+    ASSERT_FALSE(dataOf(s, STARTCODE_PRIORITY).empty());
+
+    s.setPapSuspended(true);
+    const qint64 tSuspend = m_capture->now();
+    for (int i = 0; i < 6; ++i)
+    {
+        s.setLevel(static_cast<quint16>(0), static_cast<quint8>(i + 1));
+        m_capture->pump(400);
+    }
+    s.setPapSuspended(false);
+    const qint64 tResume = m_capture->now();
+    m_capture->pump(600);
+
+    EXPECT_TRUE(between(dataOf(s, STARTCODE_PRIORITY), tSuspend + kSettleMs, tResume).empty()) << "0xDD while suspended";
+    EXPECT_GE(between(dataOf(s, STARTCODE_DMX), tSuspend + kSettleMs, tResume).size(), 6u) << "levels stopped";
+    const auto after = between(dataOf(s, STARTCODE_PRIORITY), tResume, m_capture->now());
+    ASSERT_FALSE(after.empty()) << "0xDD not resumed";
+    EXPECT_LT(after.front().t - tResume, 100) << "0xDD not resumed at once";
+    EXPECT_TRUE(payloadEqual(after.front(), pap));
+    for (const auto & p : dataOf(s)) EXPECT_FALSE(p.terminated());
+    expectContinuousSequence(dataOf(s));
+}
+
+// Only 0xDD: the 0x00 stream suspended, the priorities go on; back at once
+TEST_F(SenderPackets, DmxSuspendSendsOnlyPriorities)
+{
+    auto & s = makeSource(3602);
+    auto pap = papPattern(150, 50);
+    s.setPerChannelPriorities(pap.data());
+    s.setPriorityMode(PriorityMode::PER_ADDRESS);
+    s.startSending();
+    m_capture->pump(800);
+
+    s.setDmxSuspended(true);
+    const qint64 tSuspend = m_capture->now();
+    s.setLevel(static_cast<quint16>(0), static_cast<quint8>(77)); // held while suspended
+    m_capture->pump(2500);
+    s.setDmxSuspended(false);
+    const qint64 tResume = m_capture->now();
+    m_capture->pump(500);
+
+    EXPECT_TRUE(between(dataOf(s, STARTCODE_DMX), tSuspend + kSettleMs, tResume).empty()) << "0x00 while suspended";
+    EXPECT_GE(between(dataOf(s, STARTCODE_PRIORITY), tSuspend + kSettleMs, tResume).size(), 2u) << "0xDD stopped";
+    const auto after = between(dataOf(s, STARTCODE_DMX), tResume, m_capture->now());
+    ASSERT_FALSE(after.empty()) << "0x00 not resumed";
+    EXPECT_LT(after.front().t - tResume, 100) << "0x00 not resumed at once";
+    EXPECT_EQ(77, static_cast<quint8>(after.front().payload[0])) << "the change made while suspended is sent";
+    for (const auto & p : dataOf(s)) EXPECT_FALSE(p.terminated());
+}
+
+// Stop while the 0x00 is suspended: the Stream_Terminated packets go out anyway
+TEST_F(SenderPackets, StopWhileDmxSuspendedTerminates)
+{
+    auto & s = makeSource(3603);
+    s.startSending();
+    m_capture->pump(500);
+    s.setDmxSuspended(true);
+    m_capture->pump(300);
+    s.stopSending();
+    m_capture->pump(400);
+    int terminated = 0;
+    for (const auto & p : dataOf(s, STARTCODE_DMX))
+        if (p.terminated()) ++terminated;
+    EXPECT_EQ(3, terminated);
+    EXPECT_FALSE(s.isDmxSuspended()) << "the suspension ends with the transmission";
+}
+
+// 0xDD before 0x00 at start
+TEST_F(SenderPackets, DmxStartDelaySendsPrioritiesFirst)
+{
+    auto & s = makeSource(3604);
+    auto pap = papPattern(150, 50);
+    s.setPerChannelPriorities(pap.data());
+    s.setPriorityMode(PriorityMode::PER_ADDRESS);
+    s.setDmxStartDelay(500);
+    const qint64 tStart = m_capture->now();
+    s.startSending();
+    m_capture->pump(1200);
+
+    const auto dd = dataOf(s, STARTCODE_PRIORITY);
+    const auto dmx = dataOf(s, STARTCODE_DMX);
+    ASSERT_FALSE(dd.empty());
+    ASSERT_FALSE(dmx.empty());
+    EXPECT_LT(dd.front().t - tStart, 100) << "0xDD not sent at start";
+    EXPECT_GE(dmx.front().t - tStart, 400) << "0x00 not held back";
+    EXPECT_LT(dmx.front().t - tStart, 700) << "0x00 held back too long";
+}
+
+// Slot count of the 0xDD different from the 0x00; changed while sending, silently
+TEST_F(SenderPackets, PapSlotCountDiffersFromDmx)
+{
+    auto & s = makeSource(3605);
+    auto pap = papPattern(150, 50);
+    s.setPerChannelPriorities(pap.data());
+    s.setPriorityMode(PriorityMode::PER_ADDRESS);
+    s.setPapSlotCount(100);
+    s.startSending();
+    m_capture->pump(800);
+    s.setPapSlotCount(200);
+    const qint64 tChange = m_capture->now();
+    m_capture->pump(800);
+
+    for (const auto & p : dataOf(s, STARTCODE_DMX)) EXPECT_EQ(static_cast<qsizetype>(MAX_DMX_ADDRESS), p.payload.size());
+    const auto dd = dataOf(s, STARTCODE_PRIORITY);
+    ASSERT_FALSE(between(dd, 0, tChange).empty());
+    for (const auto & p : between(dd, 0, tChange)) EXPECT_EQ(100, p.payload.size());
+    // The old stream is removed before the change returns: every later 0xDD has the new size (the
+    // first one goes out at once, the next keep-alive only after 1 s)
+    const auto after = between(dd, tChange, m_capture->now());
+    ASSERT_FALSE(after.empty()) << "0xDD not restarted";
+    for (const auto & p : after)
+    {
+        EXPECT_EQ(200, p.payload.size());
+        EXPECT_EQ(QByteArray(reinterpret_cast<const char *>(pap.data()), 200), p.payload);
+    }
+    for (const auto & p : dataOf(s)) EXPECT_FALSE(p.terminated());
+}
+
+// Keep-alive rate of the 0xDD
+TEST_F(SenderPackets, PapKeepAliveRate)
+{
+    auto & s = makeSource(3606);
+    s.setPriorityMode(PriorityMode::PER_ADDRESS);
+    s.setPapRate(10);
+    s.startSending();
+    m_capture->pump(500);
+    const qint64 t0 = m_capture->now();
+    m_capture->pump(2000);
+    const auto dd = between(dataOf(s, STARTCODE_PRIORITY), t0, m_capture->now());
+    EXPECT_GE(dd.size(), 15u);
+    EXPECT_LE(dd.size(), 25u);
+}

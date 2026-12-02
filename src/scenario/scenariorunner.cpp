@@ -125,6 +125,11 @@ void ScenarioRunner::createSources()
         s.sender->setSlotCount(cfg.slotCount);
         s.sender->setUnicastAddress(cfg.unicast);
         s.sender->setPreview(cfg.preview);
+        s.sender->setDmxStartDelay(cfg.dmxStartDelay);
+        s.sender->setPapSlotCount(cfg.papSlotCount);
+        s.sender->setPapRate(static_cast<float>(cfg.papRate));
+        s.sender->setDmxSuspended(false);
+        s.sender->setPapSuspended(false);
         s.levels.fill(0);
     }
 }
@@ -148,6 +153,11 @@ void ScenarioRunner::beginRun()
         s.sender->setSynchronization(cfg.sync);
         s.sender->setForceSync(cfg.forceSync);
         s.sender->setPreview(cfg.preview);
+        s.sender->setDmxStartDelay(cfg.dmxStartDelay);
+        s.sender->setPapSlotCount(cfg.papSlotCount);
+        s.sender->setPapRate(static_cast<float>(cfg.papRate));
+        s.sender->setDmxSuspended(false);
+        s.sender->setPapSuspended(false);
     }
 
     m_phase = Phase::Running;
@@ -264,6 +274,8 @@ void ScenarioRunner::execute(const ScenarioStep & step, int index)
                 case ScenarioStep::Type::Sync: tx.setSynchronization(step.syncAddress); break;
                 case ScenarioStep::Type::ForceSync: tx.setForceSync(step.flag); break;
                 case ScenarioStep::Type::Preview: tx.setPreview(step.flag); break;
+                case ScenarioStep::Type::PapSuspend: tx.setPapSuspended(step.flag); break;
+                case ScenarioStep::Type::DmxSuspend: tx.setDmxSuspended(step.flag); break;
                 default: break;
             }
         }

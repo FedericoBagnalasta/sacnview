@@ -25,6 +25,7 @@
 #include "tock.h"
 #include <QMutex>
 #include <Qt>
+#include <algorithm>
 #include <array>
 #include <map>
 #include <set>
@@ -108,6 +109,8 @@ public slots:
      * is copied to the sender's internal buffer.
      */
     void setPerChannelPriorities(quint8 * priorities);
+    // Requested per-address priorities (kept also in per-source mode)
+    const std::array<quint8, MAX_DMX_ADDRESS> & perChannelPriorities() const { return m_papValues; }
     /**
      * @brief setPerSourcePriority - sets the per-source priority for the source
      * @param priority - the priority value
@@ -132,6 +135,24 @@ public slots:
      */
     void setPreview(bool preview);
     bool isPreview() const { return m_preview; }
+
+    // Fault injection on the streams of the source (roadmap R4.2, docs/pap-avanzato.md).
+    // Suspended: the stream sends nothing, not even keep-alives, without Stream_Terminated;
+    // receivers see a data loss after their timeout. Both suspensions end with stopSending().
+    void setDmxSuspended(bool suspended); // 0x00: e.g. a source that sends only 0xDD
+    bool isDmxSuspended() const { return m_dmxSuspended; }
+    void setPapSuspended(bool suspended); // 0xDD: silent stop of the priorities, no handover
+    bool isPapSuspended() const { return m_papSuspended; }
+    // At start, the 0x00 stream waits this long (ms): the 0xDD goes out first. 0 = no wait
+    void setDmxStartDelay(int ms) { m_dmxStartDelayMs = std::max(0, ms); }
+    int dmxStartDelay() const { return m_dmxStartDelayMs; }
+    // Slot count of the 0xDD packets, 0 = as the 0x00 packets. A running 0xDD stream restarts
+    // silently with the new size
+    void setPapSlotCount(quint16 count);
+    quint16 papSlotCount() const { return m_papSlotCount; }
+    // Keep-alive rate of the 0xDD stream (Hz), 0 = default (E1.11 minimum refresh rate)
+    void setPapRate(float hz);
+    float papRate() const { return m_papRate; }
     /**
      * @brief setUnicastAddress - sets the address to unicast data to
      * @param Address - a QHostAddress, default QHostAddress means multicast
@@ -252,6 +273,8 @@ private slots:
     void doTimeout();
     // End of the PER_ADDRESS -> PER_SOURCE handover: stop the 0xDD stream silently
     void endPapHandover();
+    // End of the start delay of the 0x00 stream (setDmxStartDelay)
+    void endDmxStartDelay();
 
 private:
 
@@ -286,6 +309,14 @@ private:
     QTimer * m_papHandoverTimer;
     // Preview (blind) option of the current transmission, reused for a 0xDD stream created later
     bool m_preview;
+    // Fault injection (R4.2)
+    bool m_dmxSuspended = false;
+    bool m_papSuspended = false;
+    int m_dmxStartDelayMs = 0;
+    quint16 m_papSlotCount = 0;
+    float m_papRate = 0;
+    QTimer * m_dmxStartTimer = nullptr;
+    quint16 effectivePapSlotCount() const { return m_papSlotCount ? m_papSlotCount : m_slotCount; }
     void createPriorityUniverse();
     void writePriorityBuffer();
     // Unicast
@@ -382,6 +413,13 @@ public:
     // source continues: Stream_Terminated would make receivers drop the whole source.
     // As with DestroyUniverse, the pslots buffer is invalid after this call.
     void RemoveUniverse(uint handle);
+    // Fault injection (roadmap R4.2, R5.3): a suspended universe sends nothing, not even
+    // keep-alives, and keeps its buffer, sequence and dirty state; resumed, a pending change is
+    // sent at once. Destroying the universe ends the suspension (the Stream_Terminated packets go out).
+    void setUniverseSuspended(uint handle, bool suspended);
+    bool isUniverseSuspended(uint handle);
+    // Keep-alive rate (Hz) of a universe, i.e. its minimum send rate; the maximum is unchanged
+    void setKeepAliveRate(uint handle, float hz);
     // Sets the Force_Synchronization option bit (E1.31-2018 6.2.6) of the universe.
     // The bit is actually sent only while the universe is synchronized (see applyForceSync).
     void setForceSynchronization(uint handle, bool force);
@@ -486,6 +524,7 @@ private:
         PathwaySecure::password_t password; // Pathway Secure Protocol Password
         quint16 sync_address; // E1.31 Synchronization Address, NOT_SYNCHRONIZED_VALUE if unsynchronized
         bool force_sync; // Requested Force_Synchronization option bit
+        bool suspended; // Fault injection: nothing sent while set (setUniverseSuspended)
 
         //and the constructor
         universe()
@@ -500,6 +539,7 @@ private:
             , password("")
             , sync_address(NOT_SYNCHRONIZED_VALUE)
             , force_sync(false)
+            , suspended(false)
         {}
     };
 

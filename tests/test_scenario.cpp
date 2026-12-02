@@ -455,3 +455,70 @@ TEST(ScenarioRun, SyncSuspendedForceSyncZeroAndOne)
     EXPECT_TRUE(CStreamServer::getInstance()->syncFaults().empty());
     EXPECT_FALSE(Preferences::Instance().GetRxApplySync());
 }
+
+// -------------------------------------------------------------------------------------------
+// Advanced PAP (roadmap R4.2, docs/pap-avanzato.md)
+// -------------------------------------------------------------------------------------------
+
+TEST(ScenarioFormat, AdvancedPapKeysAndActions)
+{
+    const Scenario s = parse(QStringLiteral(R"({
+      "sources": { "A": { "universe": 1, "priorityMode": "perAddress", "pap": 255,
+                          "dmxStartDelay": 300, "papSlotCount": 100, "papRate": 5 } },
+      "steps": [
+        { "t": 0,   "do": "start", "source": "A" },
+        { "t": 100, "do": "papSuspend", "source": "A", "value": true },
+        { "t": 200, "do": "dmxSuspend", "source": "A", "value": true },
+        { "t": 300, "do": "pap", "source": "A", "address": 7, "value": 0 }
+      ]
+    })"));
+    ASSERT_EQ(1u, s.sources.size());
+    const ScenarioSource & a = s.sources.front();
+    EXPECT_EQ(255, a.pap[0]);
+    EXPECT_EQ(300, a.dmxStartDelay);
+    EXPECT_EQ(100, a.papSlotCount);
+    EXPECT_DOUBLE_EQ(5.0, a.papRate);
+    ASSERT_EQ(4u, s.steps.size());
+    EXPECT_EQ(ScenarioStep::Type::PapSuspend, s.steps[1].type);
+    EXPECT_TRUE(s.steps[1].flag);
+    EXPECT_EQ(ScenarioStep::Type::DmxSuspend, s.steps[2].type);
+
+    Scenario again;
+    QString error;
+    ASSERT_TRUE(Scenario::fromJson(s.toJson(), again, error)) << error.toStdString();
+    EXPECT_EQ(s.toJson(), again.toJson());
+
+    const QString source = QStringLiteral(R"("sources": { "A": { "universe": 1 } })");
+    auto withSteps = [&](const QString & steps) { return QStringLiteral("{ %1, \"steps\": [ %2 ] }").arg(source, steps); };
+    EXPECT_TRUE(parseError(withSteps(R"({ "t": 0, "do": "pap", "source": "A", "value": 256 })")).contains(QStringLiteral("between 0 and 255")));
+    EXPECT_TRUE(parseError(withSteps(R"({ "t": 0, "do": "papSuspend", "source": "A" })")).contains(QStringLiteral("\"value\" is missing")));
+    EXPECT_TRUE(parseError(QStringLiteral(R"({ "sources": { "A": { "universe": 1, "papSlotCount": 513 } } })")).contains(QStringLiteral("papSlotCount")));
+}
+
+// Acceptance criterion of R4.2: the 0xDD of the winning source stops silently; after the 0xDD
+// timeout the receiver uses its per-source priority (lower than the other source), and the
+// 0xDD back makes it win again
+TEST(ScenarioRun, PapSilentStopFallsBackToSourcePriority)
+{
+    const Scenario scenario = parse(QStringLiteral(R"({
+      "sources": {
+        "A": { "universe": 4320, "priority": 100, "priorityMode": "perAddress", "pap": 150 },
+        "B": { "universe": 4320, "priority": 120 }
+      },
+      "steps": [
+        { "t": 0,    "do": "start", "source": ["A", "B"] },
+        { "t": 1800, "do": "levels", "source": "A", "range": [1, 4], "value": 10 },
+        { "t": 1800, "do": "levels", "source": "B", "range": [1, 4], "value": 50 },
+        { "t": 2100, "expect": { "universe": 4320, "range": [1, 4], "value": 10, "source": "A" } },
+        { "t": 2200, "do": "papSuspend", "source": "A", "value": true },
+        { "t": 2600, "expect": { "universe": 4320, "range": [1, 4], "value": 10, "source": "A" } },
+        { "t": 5100, "expect": { "universe": 4320, "range": [1, 4], "value": 50, "source": "B" } },
+        { "t": 5200, "do": "papSuspend", "source": "A", "value": false },
+        { "t": 5600, "expect": { "universe": 4320, "range": [1, 4], "value": 10, "source": "A" } }
+      ]
+    })"));
+    const RunOutcome o = run(scenario, 1);
+    ASSERT_TRUE(o.finished) << "timeout";
+    EXPECT_TRUE(o.allPassed);
+    printFailures(scenario, o);
+}

@@ -117,7 +117,21 @@ void sACNSentUniverse::startSending(bool preview)
         unicastAddress,
         m_version);
     streamServer->setSecurePassword(m_handle, m_password);
+    // Fault injection: 0x00 suspended, or held back so that the 0xDD goes out first
+    // (before the first dirty mark, or the TickLoop could send it in between)
+    if (m_dmxSuspended || m_dmxStartDelayMs > 0) streamServer->setUniverseSuspended(m_handle, true);
     streamServer->SetUniverseDirty(m_handle);
+    if (!m_dmxSuspended && m_dmxStartDelayMs > 0)
+    {
+        if (!m_dmxStartTimer)
+        {
+            m_dmxStartTimer = new QTimer(this);
+            m_dmxStartTimer->setSingleShot(true);
+            m_dmxStartTimer->setTimerType(Qt::PreciseTimer);
+            connect(m_dmxStartTimer, &QTimer::timeout, this, &sACNSentUniverse::endDmxStartDelay);
+        }
+        m_dmxStartTimer->start(m_dmxStartDelayMs);
+    }
 
     // Per-Address (0xdd) server
     if (m_priorityMode == PriorityMode::PER_ADDRESS) createPriorityUniverse();
@@ -141,6 +155,9 @@ void sACNSentUniverse::stopSending(bool terminate)
     if (!m_isSending) return;
 
     if (m_papHandoverTimer) m_papHandoverTimer->stop();
+    if (m_dmxStartTimer) m_dmxStartTimer->stop();
+    // Fault injection suspensions end with the transmission
+    m_dmxSuspended = m_papSuspended = false;
 
     // Without terminate the streams are removed at once: no Stream_Terminated packets
     const auto stop = [terminate](uint handle)
@@ -295,6 +312,51 @@ void sACNSentUniverse::setPriorityMode(PriorityMode mode)
     }
 }
 
+
+void sACNSentUniverse::setDmxSuspended(bool suspended)
+{
+    m_dmxSuspended = suspended;
+    if (!m_isSending) return;
+    if (m_dmxStartTimer) m_dmxStartTimer->stop(); // an explicit command ends the start delay
+    CStreamServer::getInstance()->setUniverseSuspended(m_handle, suspended);
+    if (!suspended) CStreamServer::getInstance()->SetUniverseDirty(m_handle);
+}
+
+void sACNSentUniverse::setPapSuspended(bool suspended)
+{
+    m_papSuspended = suspended;
+    if (!m_isSending || !m_priorityActive) return;
+    CStreamServer::getInstance()->setUniverseSuspended(m_priorityHandle, suspended);
+    if (!suspended) CStreamServer::getInstance()->SetUniverseDirty(m_priorityHandle);
+}
+
+void sACNSentUniverse::endDmxStartDelay()
+{
+    if (!m_isSending || m_dmxSuspended) return;
+    CStreamServer::getInstance()->setUniverseSuspended(m_handle, false);
+    CStreamServer::getInstance()->SetUniverseDirty(m_handle);
+}
+
+void sACNSentUniverse::setPapSlotCount(quint16 count)
+{
+    count = std::min<quint16>(count, MAX_DMX_ADDRESS);
+    if (count == m_papSlotCount) return;
+    m_papSlotCount = count;
+    if (!m_isSending || !m_priorityActive) return;
+    // New size: the 0xDD stream restarts silently (no Stream_Terminated), same mode and values
+    CStreamServer::getInstance()->RemoveUniverse(m_priorityHandle);
+    m_priorityHandle = 0;
+    m_priorityActive = false;
+    m_perChannelPriorities = nullptr;
+    createPriorityUniverse();
+}
+
+void sACNSentUniverse::setPapRate(float hz)
+{
+    m_papRate = std::max(0.0f, hz);
+    if (!m_isSending || !m_priorityActive) return;
+    CStreamServer::getInstance()->setKeepAliveRate(m_priorityHandle, m_papRate > 0 ? m_papRate : E1_11::MIN_REFRESH_RATE_HZ);
+}
 void sACNSentUniverse::endPapHandover()
 {
     if (!m_isSending || !m_priorityActive || m_priorityMode != PriorityMode::PER_SOURCE) return;
@@ -323,16 +385,17 @@ void sACNSentUniverse::createPriorityUniverse()
         options,
         STARTCODE_PRIORITY,
         m_universe,
-        m_slotCount,
+        effectivePapSlotCount(),
         m_perChannelPriorities,
         m_priorityHandle,
-        E1_11::MIN_REFRESH_RATE_HZ,
+        m_papRate > 0 ? m_papRate : E1_11::MIN_REFRESH_RATE_HZ,
         m_maxSendFreq,
         unicastAddress,
         m_version);
 
     // Fill the buffer before the first packet goes out (it would otherwise carry all zeros,
     // i.e. "do not use this source", for one packet)
+    if (m_priorityActive && m_papSuspended) CStreamServer::getInstance()->setUniverseSuspended(m_priorityHandle, true);
     if (m_priorityActive) writePriorityBuffer();
 }
 
@@ -344,11 +407,11 @@ void sACNSentUniverse::writePriorityBuffer()
     {
         // Handover to per-source: every address at the per-source priority.
         // 0 in 0xDD means "do not use this source for this address", so never go below 1.
-        memset(m_perChannelPriorities, std::max<quint8>(1, m_priority), m_slotCount);
+        memset(m_perChannelPriorities, std::max<quint8>(1, m_priority), effectivePapSlotCount());
     }
     else
     {
-        memcpy(m_perChannelPriorities, m_papValues.data(), m_slotCount);
+        memcpy(m_perChannelPriorities, m_papValues.data(), effectivePapSlotCount());
     }
     CStreamServer::getInstance()->SetUniverseDirty(m_priorityHandle);
 }
@@ -624,7 +687,7 @@ void CStreamServer::TickLoop()
         std::set<quint16> waitingSyncAddresses;
         for (const auto & u : m_multiverse)
         {
-            if (!u.psend || u.sync_address == NOT_SYNCHRONIZED_VALUE) continue;
+            if (!u.psend || u.suspended || u.sync_address == NOT_SYNCHRONIZED_VALUE) continue;
             if (!u.min_interval.Expired())
                 waitingSyncAddresses.insert(u.sync_address);
             else if (u.isdirty || u.num_suppress_remaining || u.send_interval.Expired())
@@ -656,6 +719,9 @@ void CStreamServer::TickLoop()
             //Too soon to send?
             //E1.31:2016 6.6.1
             if (!it->min_interval.Expired()) continue;
+
+            // Fault injection: suspended stream (setUniverseSuspended)
+            if (it->suspended) continue;
 
             // Synchronized universe whose group is waiting (see pass 1): send with the group later
             if (it->sync_address != NOT_SYNCHRONIZED_VALUE && waitingSyncAddresses.count(it->sync_address)) continue;
@@ -849,6 +915,7 @@ bool CStreamServer::CreateUniverse(
     m_multiverse[handle].handle = handle;
     m_multiverse[handle].start_code = start_code;
     m_multiverse[handle].isdirty = false;
+    m_multiverse[handle].suspended = false; // handles are reused
     m_multiverse[handle].num_terminates = 0;
     setSendFrequency(handle, minimum_send_rate, maximum_send_rate);
     m_multiverse[handle].version = version;
@@ -979,6 +1046,7 @@ void CStreamServer::DestroyUniverse(uint handle)
             // ~850 ms later): receivers drop the source when the stop is pressed. On 0x00 the
             // dirty send also triggers the 3 quick repeats, so the 3 packets go out together.
             if (m_multiverse[handle].psend) m_multiverse[handle].isdirty = true;
+            m_multiverse[handle].suspended = false; // the Stream_Terminated packets go out
         }
     }
 }
@@ -988,6 +1056,27 @@ void CStreamServer::RemoveUniverse(uint handle)
 {
     QMutexLocker locker(&m_writeMutex);
     DoDestruction(handle);
+}
+
+void CStreamServer::setUniverseSuspended(uint handle, bool suspended)
+{
+    QMutexLocker locker(&m_writeMutex);
+    if (handle < m_multiverse.size() && m_multiverse[handle].psend) m_multiverse[handle].suspended = suspended;
+}
+
+bool CStreamServer::isUniverseSuspended(uint handle)
+{
+    QMutexLocker locker(&m_writeMutex);
+    return handle < m_multiverse.size() && m_multiverse[handle].psend && m_multiverse[handle].suspended;
+}
+
+void CStreamServer::setKeepAliveRate(uint handle, float hz)
+{
+    QMutexLocker locker(&m_writeMutex);
+    if (handle >= m_multiverse.size() || !m_multiverse[handle].psend || hz <= 0) return;
+    typedef std::chrono::microseconds period_t;
+    m_multiverse[handle].send_interval.SetInterval(period_t(static_cast<period_t::rep>(period_t::period().den / hz)));
+    m_multiverse[handle].send_interval.Reset();
 }
 
 //Perform the logical destruction and cleanup of a universe and its related
@@ -1090,7 +1179,7 @@ std::set<CStreamServer::syncKey> CStreamServer::syncKeysOf(quint16 syncAddress) 
 {
     std::set<syncKey> keys;
     for (const auto & u : m_multiverse)
-        if (u.psend && u.sync_address == syncAddress) keys.insert(syncKeyOf(u));
+        if (u.psend && !u.suspended && u.sync_address == syncAddress) keys.insert(syncKeyOf(u));
     return keys;
 }
 

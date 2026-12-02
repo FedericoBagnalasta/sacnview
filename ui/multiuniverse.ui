@@ -72,6 +72,16 @@
      </column>
      <column>
       <property name="text">
+       <string>Priority Mode</string>
+      </property>
+     </column>
+     <column>
+      <property name="text">
+       <string>Per-Address Priorities</string>
+      </property>
+     </column>
+     <column>
+      <property name="text">
        <string>Sync Universe</string>
       </property>
      </column>

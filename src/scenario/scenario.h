@@ -42,6 +42,10 @@ struct ScenarioSource
     quint16 slotCount = MAX_DMX_ADDRESS;
     QHostAddress unicast; // null = multicast
     bool preview = false;
+    // Fault injection (R4.2)
+    int dmxStartDelay = 0; // ms the 0x00 stream waits at start
+    quint16 papSlotCount = 0; // 0 = as slotCount
+    double papRate = 0; // 0xDD keep-alive (Hz), 0 = default
 };
 
 struct ScenarioStep
@@ -57,6 +61,8 @@ struct ScenarioStep
         Sync,
         ForceSync,
         Preview,
+        PapSuspend, // fault injection on the 0xDD / 0x00 streams of a source (R4.2)
+        DmxSuspend,
         SyncFault, // fault injection on the sync of an address (R3), no source
         SyncSkip,
         SyncMaster,
@@ -71,7 +77,7 @@ struct ScenarioStep
     quint16 last = MAX_DMX_ADDRESS;
     int value = 0; // levels, priority, pap, expect (-1 in an expect: no source)
     bool terminate = true; // stop
-    bool flag = false; // forceSync, preview
+    bool flag = false; // forceSync, preview, papSuspend, dmxSuspend
     quint16 syncAddress = 0; // sync, syncFault, syncSkip, syncMaster
     PriorityMode mode = PriorityMode::PER_SOURCE; // priorityMode
     CStreamServer::SyncFault syncFault; // syncFault (all fields: absent keys = no fault)

@@ -58,6 +58,8 @@ private slots:
     void priorityChanged(int value);
     void syncChanged(int value);
     void forceSyncChanged(bool force);
+    void priorityModeChanged(int index);
+    void editPerAddressPriorities();
     void senderTimedout(int index);
 
 private:
@@ -78,6 +80,8 @@ private:
         COL_ENDADDR,
         COL_EFFECT,
         COL_PRIORITY,
+        COL_PRIOMODE,
+        COL_PAP,
         COL_SYNC,
         COL_FORCESYNC,
         COL_CONTROL

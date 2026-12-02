@@ -17,6 +17,7 @@
 #include "ui_multiuniverse.h"
 
 #include "addmultidialog.h"
+#include "configureperchanpriodlg.h"
 #include "consts.h"
 #include "preferences.h"
 #include "sacneffectengine.h"
@@ -25,6 +26,8 @@
 #include <QComboBox>
 #include <QLabel>
 #include <QMutableListIterator>
+#include <QPointer>
+#include <QPushButton>
 #include <QSpinBox>
 
 MultiUniverse::MultiUniverse(int firstUniverse, QWidget * parent)
@@ -158,6 +161,27 @@ void MultiUniverse::addSource(
     m_widgetToFxEngine[sb] = fxEngine;
     m_widgetToSender[sb] = sender.data();
 
+    // Priority mode (roadmap R4.1): can change while transmitting, with the handover of sACNSentUniverse
+    QComboBox * modeBox = new QComboBox(this);
+    modeBox->addItem(tr("Per-Source"));
+    modeBox->addItem(tr("Per-Address"));
+    modeBox->setCurrentIndex(static_cast<int>(sender->priorityMode()));
+    modeBox->setToolTip(tr("Per-Address sends per-address priorities (start code 0xDD) as well"));
+    ui->tableWidget->setCellWidget(row, COL_PRIOMODE, modeBox);
+    m_widgetToFxEngine[modeBox] = fxEngine;
+    m_widgetToSender[modeBox] = sender.data();
+    connect(modeBox, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &MultiUniverse::priorityModeChanged);
+    connect(modeBox, &QObject::destroyed, this, &MultiUniverse::removeWidgetFromIndex);
+
+    // Per-address priorities, the same editor as the Transmit window; sent in Per-Address mode
+    QPushButton * papButton = new QPushButton(tr("Edit..."), this);
+    papButton->setToolTip(tr("Per-address priorities, sent only in Per-Address mode (also while transmitting)"));
+    ui->tableWidget->setCellWidget(row, COL_PAP, papButton);
+    m_widgetToFxEngine[papButton] = fxEngine;
+    m_widgetToSender[papButton] = sender.data();
+    connect(papButton, &QPushButton::clicked, this, &MultiUniverse::editPerAddressPriorities);
+    connect(papButton, &QObject::destroyed, this, &MultiUniverse::removeWidgetFromIndex);
+
     // E1.31 Universe Synchronization address, 0 = not synchronized
     sb = new QSpinBox(this);
     sb->setMinimum(NOT_SYNCHRONIZED_VALUE);
@@ -280,6 +304,31 @@ void MultiUniverse::forceSyncChanged(bool force)
         sACNSentUniverse * u = m_widgetToSender.value(w);
         u->setForceSync(force);
     }
+}
+
+void MultiUniverse::priorityModeChanged(int index)
+{
+    QWidget * w = dynamic_cast<QWidget *>(sender());
+    if (m_widgetToSender.contains(w))
+    {
+        sACNSentUniverse * u = m_widgetToSender.value(w);
+        u->setPriorityMode(index == static_cast<int>(PriorityMode::PER_ADDRESS) ? PriorityMode::PER_ADDRESS : PriorityMode::PER_SOURCE);
+    }
+}
+
+void MultiUniverse::editPerAddressPriorities()
+{
+    QWidget * w = dynamic_cast<QWidget *>(sender());
+    if (!m_widgetToSender.contains(w)) return;
+    QPointer<sACNSentUniverse> u = m_widgetToSender.value(w);
+
+    std::array<quint8, MAX_DMX_ADDRESS> values = u->perChannelPriorities();
+    ConfigurePerChanPrioDlg dialog(this);
+    dialog.setWindowTitle(tr("Per address priority universe %1").arg(u->universe()));
+    dialog.setData(values.data());
+    if (dialog.exec() != QDialog::Accepted || !u) return;
+    // Sent at once in Per-Address mode, kept for later otherwise
+    u->setPerChannelPriorities(dialog.data());
 }
 
 void MultiUniverse::startChanged(int value)
