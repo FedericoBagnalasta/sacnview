@@ -34,7 +34,7 @@
   `CStreamServer` crei il suo socket.
 - Durante l'attesa il test elabora gli eventi Qt (serve al timer dell'handover PAP) e registra
   l'orario di arrivo di ogni pacchetto.
-- Universi diversi per ogni test (3101-3708) e filtri per CID, così i pacchetti di
+- Universi diversi per ogni test (3101-3802) e filtri per CID, così i pacchetti di
   Stream_Terminated di un test non disturbano il successivo.
 
 | Test | Cosa verifica |
@@ -57,6 +57,7 @@
 | `SyncSuspendStopsSyncKeepsData`, `SyncEveryNthDataFrame`, `SyncOwnRate`, `SyncDelayAfterData`, `SyncBeforeData`, `SyncDuplicate`, `SyncSequenceJump`, `SyncWithSourceCid`, `SyncMasterStandalone` | Fase 3a, fault injection sul sync (universi 3501-3509): sospensione, frequenza, ritardo, ordine, duplicati, salto di sequenza, CID della sorgente, sync master ([fault-injection-sync.md](fault-injection-sync.md)) |
 | `PapSuspendIsSilentAndKeepsDmx`, `DmxSuspendSendsOnlyPriorities`, `StopWhileDmxSuspendedTerminates`, `DmxStartDelaySendsPrioritiesFirst`, `PapSlotCountDiffersFromDmx`, `PapKeepAliveRate` | Fase 3b, PAP avanzato (universi 3601-3606): 0xDD e 0x00 sospesi, stop con 0x00 sospeso, 0xDD prima dello 0x00, Slot Count dello 0xDD, keep-alive dello 0xDD ([pap-avanzato.md](pap-avanzato.md)) |
 | `SourcePauseResumesAlone`, `TerminateAndResume`, `SenderSequenceFaults.Drop`/`Jump`/`Duplicate`/`Old`/`Reset`, `SourcePriorityAbove200` | Fase 3c, fault injection sulle sorgenti (universi 3701-3708): pausa con ripresa da sola, Stream_Terminated e ripresa, anomalie di sequenza, priorità oltre 200 ([fault-injection.md](fault-injection.md)) |
+| `LevelsNeverMixedInOnePacket`, `PrioritiesNeverMixedInOnePacket` | Lock sui buffer di trasmissione (universi 3801-3802): nessun pacchetto 0x00 o 0xDD con una parte di due frame mentre i valori cambiano di continuo ([lock-buffer-trasmissione.md](lock-buffer-trasmissione.md)) |
 
 **Test del ricevitore** (fase 1, `tests/test_receiver_merge.cpp`): 23 test del merge HTP/LTP, della
 comparsa e perdita delle sorgenti (Preview, Stream_Terminated, timeout), del
@@ -82,11 +83,11 @@ fallivano proprio per questo, su un solo pacchetto.
 
 ## Esito
 
-Tutti i test passano in CI (GitHub Actions, `windows-2022`, Qt 6.8.3, MSVC 2022, Debug): 38 test
+Tutti i test passano in CI (GitHub Actions, `windows-2022`, Qt 6.8.3, MSVC 2022, Debug): 40 test
 di pacchetti, 23 del ricevitore, 12 degli scenari e gli 8 dell'upstream. Lo step dei test dura
-circa 260 s (230 s prima della fase 3c, 206 s prima della 3b, 175 s prima della 3a, 86 s prima
-della fase 2, 65 s prima della fase 1): circa 72 s sono le 10 esecuzioni del criterio di
-accettazione di R2.
+circa 263 s (260 s prima del lock sui buffer, 230 s prima della fase 3c, 206 s prima della 3b,
+175 s prima della 3a, 86 s prima della fase 2, 65 s prima della fase 1): circa 72 s sono le 10
+esecuzioni del criterio di accettazione di R2.
 
 Nella prima esecuzione della fase 3a `SyncSequenceJump` falliva per un errore del test: il salto
 cadeva sul primo sync analizzato, senza un sync precedente con cui confrontarlo. Ora il test
@@ -100,6 +101,11 @@ Nella prima esecuzione della fase 3c falliva `ScenarioFormat.RejectsInvalidScena
 che la priorità 201 fosse rifiutata, mentre ora gli scenari accettano fino a 255 (R5.7, scelta G9).
 Il test ora controlla il rifiuto di 256.
 
+Con il lock sui buffer di trasmissione, nella prima esecuzione il primo 0xDD di
+`DmxStartDelaySendsPrioritiesFirst` è uscito dopo 120 ms invece che entro 100: su Windows il thread
+di trasmissione riprendeva subito il lock e chi scriveva aspettava. Corretto con la cessione del
+turno nel `TickLoop` ([lock-buffer-trasmissione.md](lock-buffer-trasmissione.md)).
+
 ## Osservazioni sul codice emerse dai test
 
 - **Gruppi di sync incompleti su Windows (corretto).** `SyncPacketFollowsGroupData` mostrava
@@ -108,13 +114,13 @@ Il test ora controlla il rifiuto di 256.
   che non dorme, inviava il primo da solo. Ora il gruppo aspetta tutti i membri. Dettagli in
   [universe-synchronization.md](universe-synchronization.md).
 
-- **Scritture dei buffer senza lock.** `sACNSentUniverse` scrive i livelli e le priorità per
-  indirizzo direttamente nel buffer del pacchetto (`setLevel()`, `writePriorityBuffer()`) senza
-  `m_writeMutex`, mentre `TickLoop` può inviare lo stesso buffer. Un pacchetto può quindi uscire
-  con una parte dei valori vecchi e una dei nuovi; il pacchetto successivo, inviato subito perché
-  l'universo è marcato dirty, è corretto. Il comportamento c'era già nell'upstream per i livelli;
-  il fork lo estende alle priorità per indirizzo. Non corretto in questo commit: da valutare se
-  serve un lock (costo: contesa con il thread di trasmissione a ogni livello impostato).
+- **Scritture dei buffer senza lock (corretto dopo la fase 3).** `sACNSentUniverse` scriveva i
+  livelli e le priorità per indirizzo direttamente nel buffer del pacchetto (`setLevel()`,
+  `writePriorityBuffer()`) senza `m_writeMutex`, mentre `TickLoop` poteva inviare lo stesso
+  buffer: un pacchetto poteva uscire con una parte dei valori vecchi e una dei nuovi. Il
+  comportamento c'era già nell'upstream per i livelli. Ora le scritture avvengono sotto lo stesso
+  lock del `TickLoop` (`CStreamServer::editUniverse()`); test `LevelsNeverMixedInOnePacket` e
+  `PrioritiesNeverMixedInOnePacket`. Dettagli in [lock-buffer-trasmissione.md](lock-buffer-trasmissione.md).
 - **Overload di `setLevel()`**: `setLevel(0, 77)` chiama `setLevel(const quint8 * data, int len)`
   con `data = nullptr` (0 è una costante puntatore nullo), non `setLevel(quint16, quint8)`, e va
   in crash. Nei test si usano tipi espliciti; nel codice dell'applicazione le chiamate passano

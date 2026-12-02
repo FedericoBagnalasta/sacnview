@@ -182,17 +182,20 @@ void sACNSentUniverse::stopSending(bool terminate)
     }
 }
 
+// The level setters write the packet buffer under the transmit lock (CStreamServer::editUniverse):
+// a packet never goes out with part of the old and part of the new levels
+
 void sACNSentUniverse::setLevel(quint16 address, quint8 value)
 {
     Q_ASSERT(address < DMX_SLOT_MAX);
     if (address >= m_slotCount) return;
     if (isSending())
     {
-        if (m_slotData[address] != value)
-        {
+        CStreamServer::getInstance()->editUniverse(m_handle, m_slotData, [&]() {
+            if (m_slotData[address] == value) return false;
             m_slotData[address] = value;
-            CStreamServer::getInstance()->SetUniverseDirty(m_handle);
-        }
+            return true;
+        });
     }
 }
 
@@ -205,14 +208,13 @@ void sACNSentUniverse::setLevelRange(quint16 start, quint16 end, quint8 value)
     if (start >= m_slotCount || end >= m_slotCount) return;
     if (isSending())
     {
-        size_t len = end - start + 1;
-        std::unique_ptr<quint8[]> pTemp(new quint8[DMX_SLOT_MAX]);
-        memset(pTemp.get() + start, value, len);
-        if (memcmp(pTemp.get() + start, m_slotData + start, len) != 0)
-        {
-            memset(m_slotData + start, value, end - start + 1);
-            CStreamServer::getInstance()->SetUniverseDirty(m_handle);
-        }
+        const size_t len = end - start + 1;
+        CStreamServer::getInstance()->editUniverse(m_handle, m_slotData, [&]() {
+            if (std::all_of(m_slotData + start, m_slotData + start + len, [value](quint8 v) { return v == value; }))
+                return false;
+            memset(m_slotData + start, value, len);
+            return true;
+        });
     }
 }
 
@@ -222,11 +224,11 @@ void sACNSentUniverse::setLevel(const quint8 * data, int len, int start)
     len = qMin(len, static_cast<decltype(len)>(m_slotCount));
     if (isSending())
     {
-        if (memcmp(data, m_slotData + start, static_cast<size_t>(len)) != 0)
-        {
+        CStreamServer::getInstance()->editUniverse(m_handle, m_slotData, [&]() {
+            if (memcmp(data, m_slotData + start, static_cast<size_t>(len)) == 0) return false;
             memcpy(m_slotData + start, data, static_cast<size_t>(len));
-            CStreamServer::getInstance()->SetUniverseDirty(m_handle);
-        }
+            return true;
+        });
     }
 }
 
@@ -234,11 +236,12 @@ void sACNSentUniverse::setLevel(const QByteArray &data)
 {
     if (isSending())
     {
-        if (memcmp(data.data(), m_slotData, static_cast<size_t>(data.length())) != 0)
-        {
-            memcpy(m_slotData, data.data(), static_cast<size_t>(data.length()));
-            CStreamServer::getInstance()->SetUniverseDirty(m_handle);
-        }
+        const size_t len = std::min<size_t>(static_cast<size_t>(data.length()), m_slotCount);
+        CStreamServer::getInstance()->editUniverse(m_handle, m_slotData, [&]() {
+            if (memcmp(data.data(), m_slotData, len) == 0) return false;
+            memcpy(m_slotData, data.data(), len);
+            return true;
+        });
     }
 }
 
@@ -248,13 +251,14 @@ void sACNSentUniverse::setVerticalBar(quint16 index, quint8 level)
 
     if (isSending())
     {
-        memset(m_slotData, 0, m_slotCount);
-        for (int i = 0; i < 16; i++)
-        {
-            m_slotData[(i * 32) + index] = level;
-        }
-
-        CStreamServer::getInstance()->SetUniverseDirty(m_handle);
+        CStreamServer::getInstance()->editUniverse(m_handle, m_slotData, [&]() {
+            memset(m_slotData, 0, m_slotCount);
+            for (int i = 0; i < 16; i++)
+            {
+                m_slotData[(i * 32) + index] = level;
+            }
+            return true;
+        });
     }
 }
 
@@ -264,10 +268,11 @@ void sACNSentUniverse::setHorizontalBar(quint16 index, quint8 level)
 
     if (isSending())
     {
-        memset(m_slotData, 0, m_slotCount);
-        memset(m_slotData + 32 * index, level, 32);
-
-        CStreamServer::getInstance()->SetUniverseDirty(m_handle);
+        CStreamServer::getInstance()->editUniverse(m_handle, m_slotData, [&]() {
+            memset(m_slotData, 0, m_slotCount);
+            memset(m_slotData + 32 * index, level, 32);
+            return true;
+        });
     }
 }
 
@@ -431,17 +436,21 @@ void sACNSentUniverse::writePriorityBuffer()
 {
     if (!m_priorityActive || !m_perChannelPriorities) return;
 
-    if (m_papHandoverTimer && m_papHandoverTimer->isActive())
-    {
-        // Handover to per-source: every address at the per-source priority.
-        // 0 in 0xDD means "do not use this source for this address", so never go below 1.
-        memset(m_perChannelPriorities, std::max<quint8>(1, m_priority), effectivePapSlotCount());
-    }
-    else
-    {
-        memcpy(m_perChannelPriorities, m_papValues.data(), effectivePapSlotCount());
-    }
-    CStreamServer::getInstance()->SetUniverseDirty(m_priorityHandle);
+    // Under the transmit lock, like the levels: a 0xDD packet never goes out half old, half new
+    const bool handover = m_papHandoverTimer && m_papHandoverTimer->isActive();
+    CStreamServer::getInstance()->editUniverse(m_priorityHandle, m_perChannelPriorities, [&]() {
+        if (handover)
+        {
+            // Handover to per-source: every address at the per-source priority.
+            // 0 in 0xDD means "do not use this source for this address", so never go below 1.
+            memset(m_perChannelPriorities, std::max<quint8>(1, m_priority), effectivePapSlotCount());
+        }
+        else
+        {
+            memcpy(m_perChannelPriorities, m_papValues.data(), effectivePapSlotCount());
+        }
+        return true;
+    });
 }
 
 void sACNSentUniverse::setPerChannelPriorities(quint8 * priorities)
@@ -698,8 +707,13 @@ void CStreamServer::TickLoop()
 
     while (!m_thread_stop)
     {
+        // Windows: no sleep, but give the turn to a thread waiting for m_writeMutex (level and
+        // priority writes, editUniverse): otherwise this loop takes the lock back at once and the
+        // writer can wait for a long time. Returns at once if no other thread is ready.
         if (tickLoopInterval.count())
             QThread::usleep(std::chrono::duration_cast<std::chrono::microseconds>(tickLoopInterval).count());
+        else
+            QThread::yieldCurrentThread();
 
         QMutexLocker locker(&m_writeMutex);
 
@@ -1171,6 +1185,16 @@ void CStreamServer::setKeepAliveRate(uint handle, float hz)
     m_multiverse[handle].send_interval.Reset();
 }
 
+void CStreamServer::editUniverse(uint handle, const quint8 * buffer, const std::function<bool()> & edit)
+{
+    QMutexLocker locker(&m_writeMutex);
+    if (handle >= m_multiverse.size() || !m_multiverse[handle].psend || !buffer) return;
+    const universe & u = m_multiverse[handle];
+    const quint8 * own = u.psend + (u.version == sACNProtocolDraft ? DRAFT_STREAM_HEADER_SIZE : STREAM_HEADER_SIZE);
+    if (buffer != own) return; // the handle was reused by another universe
+    if (edit()) m_multiverse[handle].isdirty = true;
+}
+
 void CStreamServer::suspendFor(uint handle, int ms)
 {
     QMutexLocker locker(&m_writeMutex);
@@ -1224,12 +1248,14 @@ void CStreamServer::OptionsPreviewData(uint handle, bool preview)
 //sets the stream_terminated bit of the options field
 void CStreamServer::OptionsStreamTerminated(uint handle, bool terminated)
 {
-    SetStreamTerminated(m_multiverse[handle].psend, terminated);
+    QMutexLocker locker(&m_writeMutex); // header written while the TickLoop may send
+    if (handle < m_multiverse.size() && m_multiverse[handle].psend) SetStreamTerminated(m_multiverse[handle].psend, terminated);
 }
 
 void CStreamServer::setUniverseName(uint handle, const char * name)
 {
-    if (m_multiverse[handle].psend)
+    QMutexLocker locker(&m_writeMutex); // header written while the TickLoop may send
+    if (handle < m_multiverse.size() && m_multiverse[handle].psend)
     {
         strncpy(
             (char *)m_multiverse[handle].psend + SOURCE_NAME_ADDR,
@@ -1240,6 +1266,8 @@ void CStreamServer::setUniverseName(uint handle, const char * name)
 
 void CStreamServer::setUniversePriority(uint handle, quint8 priority)
 {
+    QMutexLocker locker(&m_writeMutex); // header written while the TickLoop may send
+    if (handle >= m_multiverse.size()) return;
     if (m_multiverse[handle].psend && m_multiverse[handle].version == sACNProtocolDraft)
     {
         m_multiverse[handle].psend[DRAFT_PRIORITY_ADDR] = priority;

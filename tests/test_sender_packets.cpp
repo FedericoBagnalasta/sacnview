@@ -1414,3 +1414,68 @@ TEST_F(SenderPackets, SourcePriorityAbove200)
     ASSERT_FALSE(dmx.empty());
     for (const auto & p : dmx) EXPECT_EQ(250, p.priority);
 }
+
+// -------------------------------------------------------------------------------------------
+// Transmit buffers written under the transmit lock (docs/lock-buffer-trasmissione.md)
+// -------------------------------------------------------------------------------------------
+
+// The levels change all together (all 0 / all 255) as fast as possible while the source sends:
+// every packet carries one of the two frames, never part of each
+TEST_F(SenderPackets, LevelsNeverMixedInOnePacket)
+{
+    auto & s = makeSource(3801);
+    s.startSending();
+    m_capture->pump(300);
+
+    std::array<quint8, MAX_DMX_ADDRESS> frame;
+    QElapsedTimer t;
+    t.start();
+    int writes = 0;
+    while (t.elapsed() < 2000)
+    {
+        for (int i = 0; i < 200; ++i, ++writes)
+        {
+            frame.fill(writes % 2 ? 255 : 0);
+            s.setLevel(frame.data(), MAX_DMX_ADDRESS);
+        }
+        m_capture->pump(1);
+    }
+    m_capture->pump(200);
+
+    const auto dmx = dataOf(s, STARTCODE_DMX);
+    ASSERT_GE(dmx.size(), 40u);
+    int mixed = 0;
+    for (const auto & p : dmx)
+        if (!payloadFlat(p, 0) && !payloadFlat(p, 255)) ++mixed;
+    EXPECT_EQ(0, mixed) << "packets with part of two frames, out of " << dmx.size();
+}
+
+// The same for the per-address priorities (0xDD)
+TEST_F(SenderPackets, PrioritiesNeverMixedInOnePacket)
+{
+    auto & s = makeSource(3802);
+    auto low = papPattern(50, 50);
+    auto high = papPattern(150, 150);
+    s.setPerChannelPriorities(low.data());
+    s.setPriorityMode(PriorityMode::PER_ADDRESS);
+    s.setPapRate(50); // more 0xDD packets in the window
+    s.startSending();
+    m_capture->pump(300);
+
+    QElapsedTimer t;
+    t.start();
+    int writes = 0;
+    while (t.elapsed() < 2000)
+    {
+        for (int i = 0; i < 200; ++i, ++writes) s.setPerChannelPriorities(writes % 2 ? high.data() : low.data());
+        m_capture->pump(1);
+    }
+    m_capture->pump(200);
+
+    const auto dd = dataOf(s, STARTCODE_PRIORITY);
+    ASSERT_GE(dd.size(), 40u);
+    int mixed = 0;
+    for (const auto & p : dd)
+        if (!payloadFlat(p, 50) && !payloadFlat(p, 150)) ++mixed;
+    EXPECT_EQ(0, mixed) << "0xDD packets with part of two sets, out of " << dd.size();
+}

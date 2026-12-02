@@ -36,7 +36,7 @@ Stima indicativa: **S** = piccola modifica locale, **M** = più file con nuova i
 | R3 | Fault injection sul sync | Media-alta | M | R0 |
 | R4 | Completamento PAP | Media | M | R0 |
 | R5 | Fault injection generale sulle sorgenti | Media | M | R0 |
-| R6 | Acquisizione dell'uscita del DUT e confronto automatico | Media (alto valore, alto costo) | L | R1, R2 |
+| R6 | Acquisizione dell'uscita del DUT e confronto automatico | Rimandata (possibile in futuro) | L | R1, R2 |
 | R7 | Log dei pacchetti e report dei test | Bassa | S-M | R2 |
 
 ### Quick win
@@ -61,7 +61,7 @@ Voci piccole e indipendenti, da fare anche prima di R1/R2. Stato dopo la fase 1:
 2. **Fase 1** — Quick win + R1 (ricevitore di riferimento) (completata; R3.1 fatto nella fase 3a).
 3. **Fase 2** — R2 (sequencer), usando R1 per verificare gli scenari su loopback (completata, salvo il salvataggio della configurazione delle finestre Transmit).
 4. **Fase 3** — R3, R4, R5 (le azioni di fault injection diventano anche azioni dello scenario), in tre commit: 3a R3, 3b R4 e 3c R5, tutte completate.
-5. **Fase 4** — R6, R7.
+5. **Fase 4** — R7 (R6 rimandata, possibile in futuro).
 
 ---
 
@@ -349,6 +349,15 @@ nell'interfaccia.
 
 ## R6 — Acquisizione dell'uscita del DUT
 
+**Stato: rimandata, possibile in futuro** (decisione del 2 dicembre 2026). Il dispositivo in prova è
+uno STM32F429 collegato al PC con ST-Link, che riceve sACN da sACNView via Ethernet. Se si
+riprende, la via consigliata è un'eco su Ethernet: il firmware rimanda a sACNView, via UDP (sACN su
+un universo dedicato o un pacchetto compatto), il risultato del suo merge, e i passi `expect`
+degli scenari lo confrontano con il ricevitore di riferimento, con una finestra di tolleranza sui
+tempi. Alternative: la porta COM virtuale dell'ST-Link (banda limitata) o la lettura della RAM via
+ST-Link (nessuna modifica al firmware, ma campionamento lento). L'interfaccia USB-DMX serve solo per
+verificare un'uscita DMX fisica.
+
 **Obiettivo.** Confrontare automaticamente l'uscita reale del ricevitore con il risultato atteso
 e misurare latenza e sfasamento tra universi.
 
@@ -385,12 +394,13 @@ uscita fisica è di circa 23 ms; per misure più fini serve l'uscita in rete del
 Risolte il 2 dicembre 2026: la definizione di LTP e il comportamento del sync in ricezione (vedi
 R1). Restano:
 
-1. **Hardware per R6**: quali interfacce DMX in ingresso sono disponibili, e se i DUT hanno
-   un'uscita sACN/Art-Net.
+1. **Hardware per R6** (rimandata): dispositivo in prova STM32F429 con ST-Link e sACN via Ethernet;
+   se si riprende R6, la via consigliata è l'eco del risultato del merge su Ethernet (vedi R6).
 2. **Formato degli scenari**: adottato JSON come proposto (fase 2); si può ancora cambiare, vedi
    [scenari.md](scenari.md).
-3. **Lock sui buffer di trasmissione**: correggere le scritture senza lock emerse in R0 (vedi
-   [test-automatici.md](test-automatici.md)), valutando la contesa con il thread di trasmissione.
+3. **Lock sui buffer di trasmissione**: risolta (livelli, priorità per indirizzo e intestazione scritti
+   sotto il lock del thread di trasmissione, che su Windows ora cede il turno a ogni giro; vedi
+   [lock-buffer-trasmissione.md](lock-buffer-trasmissione.md)).
 4. **Upstream**: R1 e R5.1 potrebbero interessare anche `docsteer/sacnview`; tenerle separate in
    commit puliti se si vuole proporle come pull request.
 5. **Scelte arbitrarie del ricevitore di riferimento**: elenco in

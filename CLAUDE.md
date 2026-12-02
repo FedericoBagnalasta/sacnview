@@ -20,6 +20,7 @@ Fork di `docsteer/sacnview`. Lavoro sul branch `feature/universe-sync-tx`. Docum
 - Scenari: il runner vive nel suo thread (crea lì le sorgenti); `CStreamServer` va creato nel thread GUI prima (`ScenarioWindow` lo fa). Le Preferenze di ricezione impostate da uno scenario vanno sempre ripristinate (`ScenarioRunner::finish()`), e i guasti del sync impostati dallo scenario tolti a fine esecuzione (`resetSyncInjection()`).
 - `sACNListener::synchronize` va collegato sempre in coda (`Qt::QueuedConnection`): con indirizzo di sync = universo del listener una connessione diretta va in deadlock su `m_processMutex`.
 - Gli handle di `CStreamServer` vengono riusati: non usarli dopo lo stop. Ogni stato per universo (es. `suspended`) va azzerato in `CreateUniverse()`.
+- Buffer dei pacchetti (livelli, 0xDD, intestazione): scriverli solo sotto `m_writeMutex`, per i dati con `CStreamServer::editUniverse()`; la funzione passata non deve chiamare `CStreamServer` (lock non ricorsivo). Scrivere senza lock fa uscire pacchetti misti.
 - Sospensione di un flusso (`setUniverseSuspended`, fault injection): va impostata prima del primo `SetUniverseDirty()`, altrimenti il `TickLoop` può inviare un pacchetto nel frattempo; `DestroyUniverse()` la toglie perché i Stream_Terminated escano.
 - Finestra Transmit: durante la trasmissione `setUniverseOptsEnabled()` disattiva i figli di `frSourceOpts` uno per uno; i controlli modificabili dal vivo vanno in `liveEditable`.
 - `moc`: nelle sezioni `slots` solo slot; `slots` è una macro, non usarla come nome.

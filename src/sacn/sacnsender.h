@@ -27,6 +27,7 @@
 #include <Qt>
 #include <algorithm>
 #include <array>
+#include <functional>
 #include <map>
 #include <set>
 #include <tuple>
@@ -429,6 +430,12 @@ public:
     bool isUniverseSuspended(uint handle);
     // Keep-alive rate (Hz) of a universe, i.e. its minimum send rate; the maximum is unchanged
     void setKeepAliveRate(uint handle, float hz);
+    // Writes to the data of a packet (levels, per-address priorities) under the transmit lock, so the
+    // TickLoop never sends a packet with part of the old and part of the new values. edit runs only
+    // if buffer (the data slots) still belongs to the universe: a stale buffer after a stop is
+    // ignored. If edit returns true the universe is marked dirty and sent at once. edit must not
+    // call CStreamServer (the lock is not recursive).
+    void editUniverse(uint handle, const quint8 * buffer, const std::function<bool()> & edit);
     // Fault injection (roadmap R5.3): suspended for ms milliseconds, then resumed by the TickLoop
     // (a pending change goes out at once)
     void suspendFor(uint handle, int ms);
