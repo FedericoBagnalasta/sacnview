@@ -7,6 +7,7 @@ Fork di `docsteer/sacnview`. Lavoro sul branch `feature/universe-sync-tx`. Docum
 - `src/sacn/sacnsynchronization.*`: pacchetti di sync TX/RX. `src/sacn/sacnlistener.*`: ricezione.
 - `src/ui/transmitwindow.*` + `ui/transmitwindow.ui`, `src/ui/multiuniverse.*`.
 - `src/models/mergeresultexport.*`: CSV del risultato del merge.
+- `src/scenario/scenario.*` (formato JSON) e `src/scenario/scenariorunner.*` (esecuzione, `ScenarioReceiver`); finestra `src/ui/scenariowindow.*`; esempi in `docs/scenari/`.
 - `docs/`: un file per funzione + `docs/storico-commit.md`; piano di lavoro in `docs/roadmap.md`; scelte del ricevitore di riferimento (decise, confermate, arbitrarie, ereditate) in `docs/scelte-implementative.md`: aggiornarlo quando una scelta cambia o viene confermata.
 
 ## Regole da rispettare
@@ -15,6 +16,7 @@ Fork di `docsteer/sacnview`. Lavoro sul branch `feature/universe-sync-tx`. Docum
 - Gruppi di sync: un gruppo parte solo quando tutti i suoi universi hanno superato l'intervallo minimo (`waitingSyncAddresses` nel `TickLoop`); su Windows il ciclo non dorme e i timer scadono a microsecondi di distanza.
 - Mai Stream_Terminated su un flusso 0xDD a trasmissione in corso (manda in perdita dati l'intera sorgente): usa `RemoveUniverse()`. Eccezione voluta: `stopSending(false)` ("Stop (timeout)") ferma tutto senza Stream_Terminated.
 - Ricezione (`docs/ricevitore-di-riferimento.md`): LTP = ultimo cambio di livello per indirizzo, solo tra le sorgenti alla priorità più alta; nuova sorgente = cambio più recente; un cambio di priorità non è un cambio LTP; ordine = ordine di arrivo (`m_arrivalCounter`, `ltp_stamp`). Sync: non sincronizzata fino al primo sync del suo indirizzo; sync perso dopo 2,5 s: Force_Sync 0 trattiene, Force_Sync 1 esce; ogni uscita dal sync scarta i livelli trattenuti (`leaveSyncMode()`). Sorgenti: niente hold last look (`m_ssHLL` = 0: fuori dal merge al timeout di 2,5 s o subito con Stream_Terminated), dati Preview mai nel merge. Regole decise dal proprietario: non cambiarle senza chiedere.
+- Scenari: il runner vive nel suo thread (crea lì le sorgenti); `CStreamServer` va creato nel thread GUI prima (`ScenarioWindow` lo fa). Le Preferenze di ricezione impostate da uno scenario vanno sempre ripristinate (`ScenarioRunner::finish()`).
 - `sACNListener::synchronize` va collegato sempre in coda (`Qt::QueuedConnection`): con indirizzo di sync = universo del listener una connessione diretta va in deadlock su `m_processMutex`.
 - Gli handle di `CStreamServer` vengono riusati: non usarli dopo lo stop.
 - Finestra Transmit: durante la trasmissione `setUniverseOptsEnabled()` disattiva i figli di `frSourceOpts` uno per uno; i controlli modificabili dal vivo vanno in `liveEditable`.
@@ -24,7 +26,7 @@ Fork di `docsteer/sacnview`. Lavoro sul branch `feature/universe-sync-tx`. Docum
 - Solo Windows: non tentare build Linux o macOS. Nella CI (`.github/workflows/build.yml`) sono commentate.
 - Servono Qt 6 recente (la 6.4 fallisce sulle macro di traduzione) e i submodule `libs/blake2` e `themes/Qt-Frameless-Window-DarkStyle` (`tools/depot_tools` non serve).
 - Verifica di riferimento: la CI, job `build` (app + installer) e job `tests` (`ctest --preset windows-x64-debug-tests`). Dettagli in `docs/test-automatici.md`.
-- Ogni modifica al motore di trasmissione/ricezione va coperta da test in `tests/` (i test di pacchetti su loopback sono in `tests/test_sender_packets.cpp`; quelli del ricevitore in `tests/test_receiver_merge.cpp`, con un listener non avviato alimentato da `processDatagram()`, senza socket).
+- Ogni modifica al motore di trasmissione/ricezione va coperta da test in `tests/` (i test di pacchetti su loopback sono in `tests/test_sender_packets.cpp`; quelli del ricevitore in `tests/test_receiver_merge.cpp`, con un listener non avviato alimentato da `processDatagram()`, senza socket; quelli degli scenari in `tests/test_scenario.cpp`, con sorgenti vere in unicast verso 127.0.0.3 e `LoopbackReceiver`).
 - I log della CI richiedono login: gli errori sono pubblicati come annotazioni, leggibili con `GET https://api.github.com/repos/FedericoBagnalasta/sacnview/check-runs/<id job>/annotations` (API pubblica, limite 60 richieste/ora senza token: non interrogarla più di una volta ogni 2 minuti).
 - Per iterare sulla CI senza sporcare il branch: push su un branch temporaneo (`git push -f origin HEAD:refs/heads/ci/<nome>`), poi un solo commit pulito su `feature/universe-sync-tx` e cancellazione del branch temporaneo.
 - Nei test: `setLevel(0, x)` sceglie l'overload con puntatore (crash); usare tipi espliciti.

@@ -19,6 +19,7 @@ add_executable(unit_test_sACNView
   test_fpscounter.cpp
   test_sender_packets.cpp
   test_receiver_merge.cpp
+  test_scenario.cpp
 )
 
 target_include_directories(unit_test_sACNView PRIVATE

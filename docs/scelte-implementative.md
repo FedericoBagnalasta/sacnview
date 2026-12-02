@@ -1,6 +1,6 @@
-# Scelte implementative — ricevitore di riferimento e fase 1
+# Scelte implementative — ricevitore di riferimento e scenari
 
-Registro delle scelte fatte nella fase 1 (commit `5c6c9ac`) e delle modifiche successive, da usare per controlli e modifiche
+Registro delle scelte fatte nelle fasi 1 e 2 e delle modifiche successive, da usare per controlli e modifiche
 future. Per ogni scelta: cosa fa il codice, da dove viene e dove cambiarla.
 
 **Origine della scelta**
@@ -58,6 +58,7 @@ proprietario, per allinearli al ricevitore in prova.
 | S5b | Una sorgente che esce da Preview è una nuova sorgente per l'LTP (cambio più recente su tutti gli indirizzi), come la vedrebbe un ricevitore che ignora i Preview. Non riparte l'attesa dello 0xDD (S3) | A | `ltp_new` in `processDatagram()` |
 | S6 | Le sorgenti con priorità oltre 200 sono escluse, salvo "Merge out-of-range Priorities" | E | `GetMergeIllegalPriorities()` |
 | S7 | Merge a ogni pacchetto e ogni 500 ms (`BACKGROUND_MERGE`): una sorgente scaduta per timeout esce dal merge al più tardi entro 500 ms. Il controllo di scadenza ora precede il merge nello stesso ciclo | E (ordine: A) | `timerEvent()` |
+| S8 | **Un cambio della priorità della sorgente rifonde subito tutto l'universo.** Upstream rifondeva solo gli indirizzi con livelli cambiati: la nuova priorità restava ignorata fino a un cambio di livello o a un merge completo. Corretto perché il proprietario richiede il ricalcolo a ogni cambio di priorità (le priorità 0xDD lo facevano già) | D (correzione) | `processDatagram()`, `m_mergeAll` |
 
 ## Universe Synchronization in ricezione
 
@@ -104,6 +105,26 @@ Codice: `sACNListener::processDatagram()`, `synchronize()`, `checkSyncLoss()`,
 | T4 | I riavvii interni della sorgente mantengono il Preview (prima lo perdevano) | A (correzione) | `startSending(m_preview)` |
 | T5 | Force Sync nella Multi Universe: una casella per riga, inviata solo con una Sync Universe | A | `multiuniverse.cpp` |
 | T6 | Sync master (R3.1) rimandato alla fase 3, insieme alla sospensione del sync (R3.2) | A | — |
+| T7 | **Stop con Stream_Terminated immediato**: i 3 pacchetti partono subito (il primo segna l'universo da inviare, gli altri due con le ripetizioni rapide). Upstream il flag veniva solo impostato e il primo pacchetto partiva al keep-alive successivo, fino a ~850 ms dopo lo stop (sulla 0xDD gli altri due restano al ritmo del keep-alive) | A (correzione) | `CStreamServer::DestroyUniverse()` |
+
+## Scenari (fase 2)
+
+Codice: `src/scenario/*`, `src/ui/scenariowindow.*`. Documento: [scenari.md](scenari.md).
+
+| # | Scelta | Origine | Dove si cambia |
+|---|---|---|---|
+| P1 | Formato JSON, come proposto nella roadmap; chiavi sconosciute rifiutate | A | `Scenario::fromJson()` |
+| P2 | Tempi assoluti in ms dall'inizio dell'esecuzione; niente azioni `wait` e `loop`: le ripetizioni si chiedono nella finestra (Runs) | A | `ScenarioStep::t`, `ScenarioRunner::setRepeat()` |
+| P3 | Merge e sync del ricevitore di riferimento valgono per tutto lo scenario (`receiver`), non per singolo controllo; la finestra può imporre HTP o LTP; le Preferenze vengono ripristinate alla fine | A | `Scenario::merge`, `setMergeOverride()` |
+| P4 | Preroll di 2 s prima di t = 0: il listener ha sempre finito il campionamento, quindi una sorgente nuova aspetta 1,5 s lo 0xDD (S3). Risultato ripetibile, ma i primi cambi vanno messi dopo 1,5 s | A | `Scenario::prerollMs` |
+| P5 | Controllo istantaneo all'istante `t`, senza tolleranza; passa se tutti gli indirizzi dell'intervallo corrispondono; `source` facoltativa; `value: null` = nessuna sorgente | A | `ScenarioRunner::evaluate()` |
+| P6 | Stesso CID per sorgente in tutte le esecuzioni; alla fine di un'esecuzione le sorgenti attive si fermano con Stream_Terminated, poi 1,5 s di pausa, così ripartono come nuove | A | `ScenarioRunner::endRun()`, `m_gapMs` |
+| P7 | Ogni esecuzione riparte dalla configurazione del file; livelli a 0 | A | `ScenarioRunner::beginRun()` |
+| P8 | I livelli impostati prima dello `start` vengono inviati all'avvio. Il primo pacchetto può ancora portare zeri, perché la sorgente parte prima che i livelli siano scritti (come nella finestra Transmit) | A | `ScenarioRunner::execute()` |
+| P9 | Runner in un thread dedicato a priorità massima, con `Qt::PreciseTimer`; passi allo stesso tempo nell'ordine del file; ritardo registrato per ogni passo | A | `ScenarioWindow`, `ScenarioRunner` |
+| P10 | I cambi usano `SetUniverseDirty()` (il ciclo di trasmissione su Windows non dorme), non `SendUniverseNow()` indicato nella roadmap | A | `sACNSentUniverse` |
+| P11 | I controlli leggono i listener dell'applicazione (`sACNManager`), gli stessi della Universe View | A | `ListenerReceiver` |
+| P12 | Salvataggio della configurazione delle finestre Transmit come scenario: rimandato | A | — |
 
 ## Test
 
@@ -125,6 +146,9 @@ ordine di impatto stimato:
 3. **S5a — sorgente che passa a Preview**: esce subito invece che al timeout.
 4. **Y7, Y8 — sync perso a 2,5 s e sync da qualunque CID.**
 5. **M12, Y16 — un'unica impostazione per tutti gli universi.**
+6. **P4 — preroll e attesa dello 0xDD negli scenari**: se il ricevitore in prova non aspetta lo
+   0xDD, gli scenari possono anticipare i cambi rispetto a quanto richiede sACNView.
+7. **P5 — controllo istantaneo** senza finestra di tolleranza.
 
 ## Modifiche al registro
 
@@ -132,3 +156,4 @@ ordine di impatto stimato:
 |---|---|
 | 2 dicembre 2026 | Prima versione (fase 1, commit `5c6c9ac`) |
 | 2 dicembre 2026 | Confermata M11 (il cambio di priorità non entra nell'ordine LTP). Tolto l'hold last look (S1, S2, S4): la sorgente esce dal merge al timeout di 2,5 s o subito con Stream_Terminated. Dati Preview mai nel merge (S5, con S5a e S5b arbitrarie) |
+| 2 dicembre 2026 | Fase 2: scelte degli scenari (P1-P12), tutte arbitrarie. Correzioni emerse dagli scenari: ricalcolo immediato al cambio di priorità della sorgente (S8) e Stream_Terminated immediato allo stop (T7) |

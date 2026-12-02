@@ -667,6 +667,10 @@ void sACNListener::processDatagram(
             {
                 ps->priority = priority;
                 ps->source_params_change = true;
+                // A priority change re-merges every address (upstream: only the addresses whose
+                // level changed, so the new priority waited for a level change or a full merge).
+                // It is not an LTP change (docs/scelte-implementative.md, M11)
+                m_mergeAll = true;
             }
             if (ps->synchronization != synchronization)
             {

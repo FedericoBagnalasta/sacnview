@@ -45,6 +45,7 @@ set(SACNVIEW_HEADER_PATHS
     ${CMAKE_CURRENT_LIST_DIR}/src/models
     ${CMAKE_CURRENT_LIST_DIR}/src/pcap
     ${CMAKE_CURRENT_LIST_DIR}/src/ui
+    ${CMAKE_CURRENT_LIST_DIR}/src/scenario
 )
 
 set(SACNVIEW_HEADERS
@@ -97,6 +98,9 @@ set(SACNVIEW_HEADERS
     src/models/sacnsourcetablemodel.h
     src/models/csvmodelexport.h
     src/models/mergeresultexport.h
+    src/scenario/scenario.h
+    src/scenario/scenariorunner.h
+    src/ui/scenariowindow.h
     src/widgets/glscopewidget.h
     src/widgets/steppedspinbox.h
     src/widgets/checkableheader.h
@@ -158,6 +162,9 @@ set(SACNVIEW_SOURCES
     src/models/sacnsourcetablemodel.cpp
     src/models/csvmodelexport.cpp
     src/models/mergeresultexport.cpp
+    src/scenario/scenario.cpp
+    src/scenario/scenariorunner.cpp
+    src/ui/scenariowindow.cpp
     src/widgets/checkableheader.cpp
     src/models/sacnlistenermodel.cpp
     src/delegates/resettablecounterdelegate.cpp
@@ -183,6 +190,7 @@ set(SACNVIEW_FORMS
     ui/addmultidialog.ui
     ui/pcapplayback.ui
     ui/multiview.ui
+    ui/scenariowindow.ui
 )
 
 set(SACNVIEW_RCC

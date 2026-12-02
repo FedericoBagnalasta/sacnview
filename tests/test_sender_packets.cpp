@@ -786,6 +786,26 @@ TEST_F(SenderPackets, StopWithoutTerminateIsSilent)
     }
 }
 
+// Stop with Stream_Terminated: the 3 packets go out at once, not at the next keep-alive
+TEST_F(SenderPackets, StopTerminatesAtOnce)
+{
+    auto & s = makeSource(3413);
+    s.startSending();
+    m_capture->pump(1200);
+
+    s.stopSending();
+    const qint64 tStop = m_capture->now();
+    m_capture->pump(1500);
+
+    std::vector<Packet> terminated;
+    for (const auto & p : dataOf(s, STARTCODE_DMX))
+        if (p.terminated()) terminated.push_back(p);
+    ASSERT_EQ(3u, terminated.size());
+    EXPECT_LT(terminated.front().t, tStop + 100) << "first Stream_Terminated late";
+    EXPECT_LT(terminated.back().t, tStop + 300) << "third Stream_Terminated late";
+    EXPECT_TRUE(dataOf(s, STARTCODE_DMX).back().terminated()) << "0x00 packets after Stream_Terminated";
+}
+
 // Preview_Data changed while sending: both streams carry the new bit at once, nothing restarts
 TEST_F(SenderPackets, PreviewChangesWhileSending)
 {

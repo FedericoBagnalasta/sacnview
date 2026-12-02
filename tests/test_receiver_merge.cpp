@@ -74,6 +74,7 @@ namespace
             send(l);
         }
         void keepAlive() { send(m_last); }
+        void setPriority(quint8 priority) { m_priority = priority; }
 
         const QString name() const { return QString::fromLatin1(m_name); }
         const CID & cid() const { return m_cid; }
@@ -97,7 +98,7 @@ namespace
         sACNListener & m_listener;
         const CID m_cid;
         const char * m_name;
-        const quint8 m_priority;
+        quint8 m_priority;
         quint8 m_sequence = 0;
         Levels m_last = {};
     };
@@ -640,4 +641,34 @@ TEST_F(ReceiverMerge, SourceLostAtDataLossTimeout)
     EXPECT_FALSE(source(b)->src_valid) << "B not lost at the data loss timeout";
     EXPECT_EQ(10, level(1));
     EXPECT_EQ(QStringLiteral("A"), winner(1));
+}
+
+// A priority change is applied at once (the whole universe is re-merged), but it is not an LTP
+// change: back at the same priority, the latest level change wins again (M11)
+TEST_F(ReceiverMerge, PriorityChangeRemergesButIsNotLtpChange)
+{
+    Preferences::Instance().SetRxMergeMode(Preferences::RxMergeMode::LTP);
+    TestSource a(listener(), "A", 100), b(listener(), "B", 100);
+    a.send(flat(10));
+    b.send(flat(50)); // B: latest change
+    EXPECT_EQ(50, level(1));
+
+    a.setPriority(150);
+    a.keepAlive(); // same levels, higher priority
+    EXPECT_EQ(10, level(1)) << "priority change not merged";
+    EXPECT_EQ(QStringLiteral("A"), winner(512));
+
+    a.setPriority(100);
+    a.keepAlive();
+    EXPECT_EQ(50, level(1)) << "priority change counted as an LTP change";
+    EXPECT_EQ(QStringLiteral("B"), winner(512));
+
+    // HTP: the same, applied at once
+    Preferences::Instance().SetRxMergeMode(Preferences::RxMergeMode::HTP);
+    b.setPriority(90);
+    b.keepAlive();
+    EXPECT_EQ(10, level(1));
+    b.setPriority(100);
+    b.keepAlive();
+    EXPECT_EQ(50, level(1));
 }

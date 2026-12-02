@@ -1,0 +1,104 @@
+// Copyright 2026 sACNView fork contributors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+#pragma once
+
+// Multi-source test scenario (roadmap R2, docs/scenari.md): sources, actions at given times and
+// expected results, read from / written to JSON.
+
+#include "consts.h"
+#include "preferences.h"
+
+#include <QByteArray>
+#include <QHostAddress>
+#include <QString>
+#include <QStringList>
+
+#include <array>
+#include <vector>
+
+struct ScenarioSource
+{
+    QString id; // key in the "sources" object, used by the steps
+    QString name; // source name on the network (default: id)
+    quint16 universe = 1;
+    quint8 priority = 100;
+    PriorityMode priorityMode = PriorityMode::PER_SOURCE;
+    std::array<quint8, MAX_DMX_ADDRESS> pap = {}; // per-address priorities (default: priority)
+    quint16 sync = 0; // synchronization address, 0 = none
+    bool forceSync = false;
+    quint16 slotCount = MAX_DMX_ADDRESS;
+    QHostAddress unicast; // null = multicast
+    bool preview = false;
+};
+
+struct ScenarioStep
+{
+    enum class Type
+    {
+        Start,
+        Stop,
+        Levels,
+        Priority,
+        Pap,
+        PriorityMode,
+        Sync,
+        ForceSync,
+        Preview,
+        Expect
+    };
+
+    qint64 t = 0; // ms from the start of the run
+    Type type = Type::Expect;
+    QStringList sources; // actions: the sources the action applies to, in order
+    // Address range, 1-based and inclusive (levels, pap, expect)
+    quint16 first = 1;
+    quint16 last = MAX_DMX_ADDRESS;
+    int value = 0; // levels, priority, pap, expect (-1 in an expect: no source)
+    bool terminate = true; // stop
+    bool flag = false; // forceSync, preview
+    quint16 syncAddress = 0; // sync
+    PriorityMode mode = PriorityMode::PER_SOURCE; // priorityMode
+    // expect
+    quint16 universe = 1;
+    QString winner; // optional: id of the source expected to win
+    int line = 0; // index in the "steps" array, for messages
+
+    bool isExpect() const { return type == Type::Expect; }
+    QString describe() const;
+};
+
+struct Scenario
+{
+    QString name;
+    QString description;
+    Preferences::RxMergeMode merge = Preferences::RxMergeMode::HTP; // reference receiver
+    bool applySync = false; // reference receiver: Universe Synchronization in reception
+    int prerollMs = 2000; // reference receiver listening before t = 0
+    std::vector<ScenarioSource> sources;
+    std::vector<ScenarioStep> steps; // sorted by time, file order kept for equal times
+
+    const ScenarioSource * source(const QString & id) const;
+    int sourceIndex(const QString & id) const;
+    qint64 duration() const { return steps.empty() ? 0 : steps.back().t; }
+    // Universes the expect steps read
+    QList<quint16> expectedUniverses() const;
+
+    // Parse a scenario. On error returns false and sets error (with the step index if any).
+    static bool fromJson(const QByteArray & json, Scenario & scenario, QString & error);
+    QByteArray toJson() const;
+
+    static bool load(const QString & fileName, Scenario & scenario, QString & error);
+    bool save(const QString & fileName, QString & error) const;
+};

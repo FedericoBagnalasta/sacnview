@@ -53,12 +53,19 @@
 | `StopSendingTwiceDoesNotTerminateOtherSource` | Regressione: `stopSending()` su una sorgente già ferma non manda Stream_Terminated sulla sorgente che ha riusato il suo handle |
 | `StopWithoutTerminateIsSilent` | Fase 1, stop senza Stream_Terminated: dopo lo stop nessun pacchetto 0x00 né 0xDD, nessuno con Stream_Terminated ([fault-injection.md](fault-injection.md)) |
 | `PreviewChangesWhileSending` | Fase 1: il bit Preview_Data cambia subito su 0x00 e 0xDD durante la trasmissione, senza riavvio |
+| `StopTerminatesAtOnce` | Fase 2: lo stop normale manda i 3 Stream_Terminated su 0x00 subito, non al keep-alive successivo ([fault-injection.md](fault-injection.md)) |
 
-**Test del ricevitore** (fase 1, `tests/test_receiver_merge.cpp`): 22 test del merge HTP/LTP, della
+**Test del ricevitore** (fase 1, `tests/test_receiver_merge.cpp`): 23 test del merge HTP/LTP, della
 comparsa e perdita delle sorgenti (Preview, Stream_Terminated, timeout), del
 sync applicato in ricezione e dell'esportazione CSV. Non usano la rete: il listener non viene
 avviato e riceve datagrammi costruiti nel test tramite `processDatagram()`. Elenco e dettagli in
 [ricevitore-di-riferimento.md](ricevitore-di-riferimento.md).
+
+**Test degli scenari** (fase 2, `tests/test_scenario.cpp`): 3 test del formato JSON e 3 esecuzioni
+su loopback (sorgenti vere in unicast verso `127.0.0.3`, listener alimentati da un socket UDP),
+tra cui il criterio di accettazione di R2: l'esempio passa in LTP 10 volte di seguito (circa 72 s)
+e fallisce in HTP. Il socket su `127.0.0.3:5568` può subire gli stessi furti di datagrammi dei test
+di pacchetti se un altro programma riceve sACN in unicast. Dettagli in [scenari.md](scenari.md).
 
 Le tolleranze sui tempi sono ampie (centinaia di ms) perché i runner della CI hanno tempi
 irregolari. I test di pacchetti durano circa un minuto.
@@ -72,9 +79,10 @@ fallivano proprio per questo, su un solo pacchetto.
 
 ## Esito
 
-Tutti i test passano in CI (GitHub Actions, `windows-2022`, Qt 6.8.3, MSVC 2022, Debug): 14 test
-di pacchetti, 22 del ricevitore e gli 8 dell'upstream. Lo step dei test dura circa 86 s (65 s prima
-della fase 1).
+Tutti i test passano in CI (GitHub Actions, `windows-2022`, Qt 6.8.3, MSVC 2022, Debug): 15 test
+di pacchetti, 23 del ricevitore, 6 degli scenari e gli 8 dell'upstream. Lo step dei test dura
+circa 175 s (86 s prima della fase 2, 65 s prima della fase 1): circa 72 s sono le 10 esecuzioni
+del criterio di accettazione di R2.
 
 ## Osservazioni sul codice emerse dai test
 
@@ -95,6 +103,13 @@ della fase 1).
   con `data = nullptr` (0 è una costante puntatore nullo), non `setLevel(quint16, quint8)`, e va
   in crash. Nei test si usano tipi espliciti; nel codice dell'applicazione le chiamate passano
   variabili tipizzate, quindi il problema non si presenta, ma l'API resta facile da sbagliare.
+- **Cambio di priorità ignorato in ricezione (corretto, fase 2).** Lo scenario
+  `PriorityPreviewAndStopActions` ha mostrato che il listener rifondeva solo gli indirizzi con
+  livelli cambiati: una nuova priorità della sorgente restava ignorata fino a un cambio di livello.
+  Ora il cambio di priorità rifonde tutto l'universo.
+- **Stream_Terminated in ritardo (corretto, fase 2).** Lo stesso scenario ha mostrato che lo stop
+  impostava solo il flag: il primo pacchetto terminato partiva al keep-alive successivo, fino a
+  ~850 ms dopo. Ora parte subito (`CStreamServer::DestroyUniverse()`).
 
 ## Come si eseguono
 

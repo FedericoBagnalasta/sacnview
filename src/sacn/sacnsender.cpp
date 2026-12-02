@@ -911,6 +911,10 @@ void CStreamServer::DestroyUniverse(uint handle)
         else
         {
             SetStreamTerminated(m_multiverse[handle].psend, true);
+            // Send the first Stream_Terminated packet now, not at the next keep-alive (up to
+            // ~850 ms later): receivers drop the source when the stop is pressed. On 0x00 the
+            // dirty send also triggers the 3 quick repeats, so the 3 packets go out together.
+            if (m_multiverse[handle].psend) m_multiverse[handle].isdirty = true;
         }
     }
 }

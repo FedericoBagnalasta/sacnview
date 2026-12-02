@@ -59,7 +59,7 @@ Voci piccole e indipendenti, da fare anche prima di R1/R2. Stato dopo la fase 1:
 
 1. **Fase 0** — R0 (completata).
 2. **Fase 1** — Quick win + R1 (ricevitore di riferimento) (completata, salvo R3.1).
-3. **Fase 2** — R2 (sequencer), usando R1 per verificare gli scenari su loopback.
+3. **Fase 2** — R2 (sequencer), usando R1 per verificare gli scenari su loopback (completata, salvo il salvataggio della configurazione delle finestre Transmit).
 4. **Fase 3** — R3, R4, R5 (le azioni di fault injection diventano anche azioni dello scenario).
 5. **Fase 4** — R6, R7.
 
@@ -137,6 +137,22 @@ con il DUT.
 ---
 
 ## R2 — Sequencer di scenari
+
+**Stato: completata nella fase 2** (vedi [scenari.md](scenari.md)): formato JSON, esecuzione in un
+thread dedicato, verifica sul ricevitore di riferimento, finestra Scenario con report CSV. Il
+criterio di accettazione è un test in CI (`ScenarioRun.LtpExamplePassesTenRuns` e
+`LtpExampleFailsInHtp`). Il formato definitivo differisce dalla proposta qui sotto: tempi
+assoluti, niente `wait` e `loop`, merge del ricevitore per tutto lo scenario (`receiver`); le
+scelte sono in [scelte-implementative.md](scelte-implementative.md), sezione "Scenari".
+
+| Voce | Stato |
+|---|---|
+| R2.1 Formato JSON, lettura e scrittura, errori con il numero del passo | fatto |
+| R2.2 Esecuzione con tempi previsti ed effettivi | fatto (cambi con `SetUniverseDirty()`, non `SendUniverseNow()`) |
+| R2.3 Verifica sul ricevitore di riferimento, esito per passo e complessivo | fatto (controllo istantaneo) |
+| R2.4 Finestra Scenario: carica, avvia, ferma, ripeti, avanzamento, log, report | fatto |
+| R2.4 Salvataggio della configurazione delle finestre Transmit come scenario | da fare |
+| Azioni di fault injection (R3, R5) | con la fase 3 |
 
 **Obiettivo.** Descrivere un test come file e rieseguirlo identico: più sorgenti, azioni a tempi
 precisi, risultati attesi.
@@ -322,8 +338,8 @@ R1). Restano:
 
 1. **Hardware per R6**: quali interfacce DMX in ingresso sono disponibili, e se i DUT hanno
    un'uscita sACN/Art-Net.
-2. **Formato degli scenari**: JSON (proposto, nessuna dipendenza in più grazie a `QJsonDocument`)
-   o altro.
+2. **Formato degli scenari**: adottato JSON come proposto (fase 2); si può ancora cambiare, vedi
+   [scenari.md](scenari.md).
 3. **Lock sui buffer di trasmissione**: correggere le scritture senza lock emerse in R0 (vedi
    [test-automatici.md](test-automatici.md)), valutando la contesa con il thread di trasmissione.
 4. **Upstream**: R1 e R5.1 potrebbero interessare anche `docsteer/sacnview`; tenerle separate in

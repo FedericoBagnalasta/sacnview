@@ -1,0 +1,18 @@
+{
+  "name": "LTP - due sorgenti alla stessa priorità",
+  "description": "B cambia per ultima e vince in LTP; fermata senza Stream_Terminated, torna A al timeout. In HTP il primo controllo fallisce.",
+  "receiver": { "merge": "ltp" },
+  "sources": {
+    "A": { "universe": 1, "priority": 100, "name": "Scenario A" },
+    "B": { "universe": 1, "priority": 100, "name": "Scenario B" }
+  },
+  "steps": [
+    { "t": 0,    "do": "start", "source": ["A", "B"] },
+    { "t": 1800, "do": "levels", "source": "A", "range": [1, 10], "value": 200 },
+    { "t": 2000, "do": "levels", "source": "B", "range": [1, 10], "value": 50 },
+    { "t": 2300, "expect": { "universe": 1, "range": [1, 10], "value": 50, "source": "B" } },
+    { "t": 2400, "do": "stop", "source": "B", "terminate": false },
+    { "t": 2600, "expect": { "universe": 1, "range": [1, 10], "value": 50, "source": "B" } },
+    { "t": 5600, "expect": { "universe": 1, "range": [1, 10], "value": 200, "source": "A" } }
+  ]
+}

@@ -68,7 +68,8 @@ Decise il 2 dicembre 2026, come nel ricevitore in prova.
 - **I dati Preview non entrano mai nel merge.** La sorgente resta visibile nella lista se è attiva
   "Show Blind/Visualizer sources (never merged)" nelle Preferenze; una sorgente che esce da
   Preview è nuova per l'LTP.
-- Un cambio di priorità provoca il ricalcolo dell'uscita ma non entra nell'ordine LTP, che
+- Un cambio di priorità provoca subito il ricalcolo dell'uscita (anche la priorità della sorgente:
+  upstream ricalcolava solo gli indirizzi con livelli cambiati) ma non entra nell'ordine LTP, che
   considera solo i cambi dei dati.
 
 ## Scelte e interpretazioni
@@ -138,6 +139,7 @@ ricezione reale. Il risultato si legge con `mergedLevelsOnly()` e `mergedLevel()
 | `ReceiverMerge.LtpSourceLeavingPreviewIsNew` | LTP: una sorgente che esce da Preview è il cambio più recente |
 | `ReceiverMerge.TerminatedSourceLeavesAtOnce` | Stream_Terminated: la sorgente esce dal merge subito |
 | `ReceiverMerge.SourceLostAtDataLossTimeout` | sorgente ancora valida a 2 s, persa e fuori dal merge a 2,7 s |
+| `ReceiverMerge.PriorityChangeRemergesButIsNotLtpChange` | cambio di priorità della sorgente applicato subito (LTP e HTP); tornata alla stessa priorità vince di nuovo l'ultimo cambio di livello |
 
 ## Limiti
 

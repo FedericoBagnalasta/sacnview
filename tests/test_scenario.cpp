@@ -1,0 +1,364 @@
+// Tests of the scenario sequencer (roadmap R2, docs/scenari.md): JSON format, and runs of
+// scenarios over loopback against the reference receiver.
+//
+// The runs use real sources (sACNSentUniverse) that unicast to 127.0.0.3, a plain UDP socket
+// bound there, and sACNListener objects that are not started (no sockets): the socket hands
+// each datagram to the listener of its universe through processDatagram(). A timer does what
+// the background timer of a started listener does (source expiration, merge). The listeners
+// leave their sampling period at once, as an application listener does after the preroll.
+
+#include "gtest/gtest.h"
+
+#include <QCoreApplication>
+#include <QEventLoop>
+#include <QNetworkDatagram>
+#include <QTimer>
+#include <QUdpSocket>
+
+#include <map>
+#include <memory>
+
+#include "sacn/sacnlistener.h"
+#include "sacn/streamcommon.h"
+#include "scenario/scenario.h"
+#include "scenario/scenariorunner.h"
+
+namespace
+{
+    const QHostAddress kReceiverAddress(QStringLiteral("127.0.0.3"));
+
+    // The example of docs/scenari.md (docs/scenari/ltp-due-sorgenti.json), universe %1
+    const char * kLtpExample = R"({
+  "name": "LTP - two sources at the same priority",
+  "receiver": { "merge": "ltp" },
+  "sources": {
+    "A": { "universe": %1, "priority": 100, "name": "Scenario A" },
+    "B": { "universe": %1, "priority": 100, "name": "Scenario B" }
+  },
+  "steps": [
+    { "t": 0,    "do": "start", "source": ["A", "B"] },
+    { "t": 1800, "do": "levels", "source": "A", "range": [1, 10], "value": 200 },
+    { "t": 2000, "do": "levels", "source": "B", "range": [1, 10], "value": 50 },
+    { "t": 2300, "expect": { "universe": %1, "range": [1, 10], "value": 50, "source": "B" } },
+    { "t": 2400, "do": "stop", "source": "B", "terminate": false },
+    { "t": 2600, "expect": { "universe": %1, "range": [1, 10], "value": 50, "source": "B" } },
+    { "t": 5600, "expect": { "universe": %1, "range": [1, 10], "value": 200, "source": "A" } }
+  ]
+})";
+
+    quint16 be16(const QByteArray & d, int offset)
+    {
+        return static_cast<quint16>((static_cast<quint8>(d[offset]) << 8) | static_cast<quint8>(d[offset + 1]));
+    }
+
+    // Reference receiver of the tests: listeners fed from a loopback socket
+    class LoopbackReceiver : public ScenarioReceiver
+    {
+    public:
+
+        LoopbackReceiver()
+        {
+            m_bound = m_socket.bind(kReceiverAddress, STREAM_IP_PORT, QUdpSocket::ShareAddress | QUdpSocket::ReuseAddressHint);
+            QObject::connect(&m_socket, &QUdpSocket::readyRead, [this]() { readPending(); });
+            m_timer.setInterval(100);
+            QObject::connect(&m_timer, &QTimer::timeout, [this]() {
+                readPending();
+                for (auto & l : m_listeners)
+                {
+                    QMetaObject::invokeMethod(l.second.get(), "checkSourceExpiration", Qt::DirectConnection);
+                    QMetaObject::invokeMethod(l.second.get(), "performMerge", Qt::DirectConnection);
+                }
+            });
+        }
+
+        bool bound() const { return m_bound; }
+
+        void prepare(const QList<quint16> & universes) override
+        {
+            for (quint16 u : universes)
+            {
+                auto listener = std::make_unique<sACNListener>(u);
+                QMetaObject::invokeMethod(listener.get(), "sampleExpiration", Qt::DirectConnection);
+                m_listeners[u] = std::move(listener);
+            }
+            m_timer.start();
+        }
+
+        Address read(quint16 universe, int address0) override
+        {
+            readPending();
+            Address a;
+            auto it = m_listeners.find(universe);
+            if (it == m_listeners.end()) return a;
+            const sACNMergedAddress merged = it->second->mergedLevel(address0);
+            a.level = merged.level;
+            if (merged.winningSource)
+            {
+                a.hasWinner = true;
+                a.winner = merged.winningSource->src_cid;
+            }
+            return a;
+        }
+
+        void release() override
+        {
+            m_timer.stop();
+            m_listeners.clear();
+        }
+
+    private:
+
+        void readPending()
+        {
+            while (m_socket.hasPendingDatagrams())
+            {
+                const QNetworkDatagram d = m_socket.receiveDatagram();
+                const QByteArray data = d.data();
+                if (data.size() < ROOT_VECTOR_ADDR + 4 || m_listeners.empty()) continue;
+                const quint32 vector = (static_cast<quint32>(be16(data, ROOT_VECTOR_ADDR)) << 16) | be16(data, ROOT_VECTOR_ADDR + 2);
+                sACNListener * target = nullptr;
+                if (vector == VECTOR_ROOT_E131_DATA && data.size() > UNIVERSE_ADDR + 1)
+                {
+                    auto it = m_listeners.find(be16(data, UNIVERSE_ADDR));
+                    if (it != m_listeners.end()) target = it->second.get();
+                }
+                else if (vector == VECTOR_ROOT_E131_EXTENDED)
+                {
+                    target = m_listeners.begin()->second.get(); // synchronization: notifies every listener
+                }
+                if (target) target->processDatagram(data, d.destinationAddress(), d.senderAddress());
+            }
+        }
+
+        QUdpSocket m_socket;
+        bool m_bound = false;
+        QTimer m_timer;
+        std::map<quint16, std::unique_ptr<sACNListener>> m_listeners;
+    };
+
+    Scenario parse(const QString & json)
+    {
+        Scenario s;
+        QString error;
+        EXPECT_TRUE(Scenario::fromJson(json.toUtf8(), s, error)) << error.toStdString();
+        return s;
+    }
+
+    QString parseError(const QString & json)
+    {
+        Scenario s;
+        QString error;
+        EXPECT_FALSE(Scenario::fromJson(json.toUtf8(), s, error)) << "accepted: " << json.toStdString();
+        return error;
+    }
+
+    // Runs the scenario in the test thread (sources unicast to the loopback receiver)
+    struct RunOutcome
+    {
+        bool finished = false;
+        bool allPassed = false;
+        int runsPassed = 0;
+        int runsDone = 0;
+        std::vector<ScenarioStepResult> results;
+        QString csv;
+    };
+
+    RunOutcome run(Scenario scenario, int runs, int mergeOverride = -1)
+    {
+        for (auto & s : scenario.sources) s.unicast = kReceiverAddress;
+        auto * receiver = new LoopbackReceiver();
+        EXPECT_TRUE(receiver->bound()) << "cannot bind 127.0.0.3:5568";
+
+        RunOutcome outcome;
+        ScenarioRunner runner(scenario, receiver);
+        runner.setRepeat(runs);
+        runner.setMergeOverride(mergeOverride);
+        QEventLoop loop;
+        QObject::connect(&runner, &ScenarioRunner::finished, [&](bool allPassed, bool) {
+            outcome.finished = true;
+            outcome.allPassed = allPassed;
+            loop.quit();
+        });
+        const int timeout = runs * static_cast<int>(scenario.duration() + 1500 + 1000) + scenario.prerollMs + 5000;
+        QTimer::singleShot(timeout, &loop, &QEventLoop::quit);
+        runner.start();
+        loop.exec();
+        if (!outcome.finished) runner.stop();
+        outcome.runsPassed = runner.runsPassed();
+        outcome.runsDone = runner.runsDone();
+        outcome.results = runner.results();
+        outcome.csv = runner.resultsCsv();
+        return outcome;
+    }
+
+    void printFailures(const Scenario & scenario, const RunOutcome & o)
+    {
+        for (const auto & r : o.results)
+            if (r.expect && !r.passed)
+                ADD_FAILURE() << "run " << r.run << " step " << scenario.steps[static_cast<size_t>(r.index)].line << " at "
+                              << r.actual << " ms: " << r.detail.toStdString();
+    }
+} // namespace
+
+// -------------------------------------------------------------------------------------------
+// Format
+// -------------------------------------------------------------------------------------------
+
+TEST(ScenarioFormat, ParsesSourcesReceiverAndSteps)
+{
+    const Scenario s = parse(QStringLiteral(R"({
+      "name": "n", "description": "d",
+      "receiver": { "merge": "ltp", "sync": true, "preroll": 500 },
+      "sources": {
+        "A": { "universe": 7, "priority": 120, "name": "Desk", "priorityMode": "perAddress",
+               "pap": [ { "range": [1, 4], "value": 150 }, { "address": 9, "value": 0 } ],
+               "sync": 70, "forceSync": true, "slotCount": 24, "unicast": "10.0.0.5", "preview": true }
+      },
+      "steps": [
+        { "t": 300, "expect": { "universe": 7, "address": 3, "value": null } },
+        { "t": 100, "do": "levels", "source": "A", "range": [2, 5], "value": 255 },
+        { "t": 100, "do": "start", "source": ["A"] },
+        { "t": 200, "do": "stop", "source": "A", "terminate": false },
+        { "t": 200, "do": "priorityMode", "source": "A", "mode": "perSource" },
+        { "t": 200, "do": "sync", "source": "A", "address": 0 },
+        { "t": 200, "do": "forceSync", "source": "A", "value": false },
+        { "t": 200, "do": "preview", "source": "A", "value": false },
+        { "t": 200, "do": "pap", "source": "A", "address": 5, "value": 10 },
+        { "t": 200, "do": "priority", "source": "A", "value": 0 }
+      ]
+    })"));
+    EXPECT_EQ(QStringLiteral("n"), s.name);
+    EXPECT_EQ(Preferences::RxMergeMode::LTP, s.merge);
+    EXPECT_TRUE(s.applySync);
+    EXPECT_EQ(500, s.prerollMs);
+    ASSERT_EQ(1u, s.sources.size());
+    const ScenarioSource & a = s.sources[0];
+    EXPECT_EQ(QStringLiteral("Desk"), a.name);
+    EXPECT_EQ(7, a.universe);
+    EXPECT_EQ(120, a.priority);
+    EXPECT_EQ(PriorityMode::PER_ADDRESS, a.priorityMode);
+    EXPECT_EQ(150, a.pap[0]);
+    EXPECT_EQ(150, a.pap[3]);
+    EXPECT_EQ(120, a.pap[4]);
+    EXPECT_EQ(0, a.pap[8]);
+    EXPECT_EQ(70, a.sync);
+    EXPECT_TRUE(a.forceSync);
+    EXPECT_EQ(24, a.slotCount);
+    EXPECT_EQ(QHostAddress(QStringLiteral("10.0.0.5")), a.unicast);
+    EXPECT_TRUE(a.preview);
+
+    ASSERT_EQ(10u, s.steps.size());
+    // Sorted by time, file order kept at equal times
+    EXPECT_EQ(ScenarioStep::Type::Levels, s.steps[0].type);
+    EXPECT_EQ(ScenarioStep::Type::Start, s.steps[1].type);
+    EXPECT_EQ(ScenarioStep::Type::Stop, s.steps[2].type);
+    EXPECT_FALSE(s.steps[2].terminate);
+    EXPECT_EQ(ScenarioStep::Type::Expect, s.steps[9].type);
+    EXPECT_EQ(-1, s.steps[9].value);
+    EXPECT_EQ(3, s.steps[9].first);
+    EXPECT_EQ(3, s.steps[9].last);
+    EXPECT_EQ(2, s.steps[0].first);
+    EXPECT_EQ(5, s.steps[0].last);
+    EXPECT_EQ(1, s.steps[9].line);
+    EXPECT_EQ(300, s.duration());
+}
+
+TEST(ScenarioFormat, RejectsInvalidScenarios)
+{
+    const QString source = QStringLiteral(R"("sources": { "A": { "universe": 1 } })");
+    auto withSteps = [&](const QString & steps) { return QStringLiteral("{ %1, \"steps\": [ %2 ] }").arg(source, steps); };
+
+    EXPECT_TRUE(parseError(QStringLiteral("{ nope")).contains(QStringLiteral("JSON error")));
+    EXPECT_TRUE(parseError(QStringLiteral("{ \"steps\": [] }")).contains(QStringLiteral("sources")));
+    EXPECT_TRUE(parseError(QStringLiteral(R"({ "sources": { "A": { "universe": 0 } } })")).contains(QStringLiteral("universe")));
+    EXPECT_TRUE(parseError(QStringLiteral(R"({ "sources": { "A": { "universe": 1, "prio": 5 } } })")).contains(QStringLiteral("unknown key \"prio\"")));
+    EXPECT_TRUE(parseError(withSteps(R"({ "t": 0, "do": "start", "source": "X" })")).contains(QStringLiteral("step 1: unknown source \"X\"")));
+    EXPECT_TRUE(parseError(withSteps(R"({ "t": 0, "do": "start", "source": "A" }, { "t": 5, "do": "fade", "source": "A" })")).contains(QStringLiteral("step 2: unknown action")));
+    EXPECT_TRUE(parseError(withSteps(R"({ "t": 0, "do": "levels", "source": "A", "range": [5, 2], "value": 1 })")).contains(QStringLiteral("range")));
+    EXPECT_TRUE(parseError(withSteps(R"({ "t": 0, "do": "levels", "source": "A", "value": 256 })")).contains(QStringLiteral("between 0 and 255")));
+    EXPECT_TRUE(parseError(withSteps(R"({ "t": 0, "do": "priority", "source": "A", "value": 201 })")).contains(QStringLiteral("between 0 and 200")));
+    EXPECT_TRUE(parseError(withSteps(R"({ "t": -1, "do": "start", "source": "A" })")).contains(QStringLiteral("\"t\"")));
+    EXPECT_TRUE(parseError(withSteps(R"({ "t": 0 })")).contains(QStringLiteral("\"do\" or \"expect\"")));
+    EXPECT_TRUE(parseError(withSteps(R"({ "t": 0, "expect": { "universe": 1, "value": 3, "source": "Z" } })")).contains(QStringLiteral("unknown source \"Z\"")));
+    EXPECT_TRUE(parseError(withSteps(R"({ "t": 0, "expect": { "universe": 1 } })")).contains(QStringLiteral("\"value\" is missing")));
+}
+
+TEST(ScenarioFormat, JsonRoundTrip)
+{
+    const Scenario s = parse(QString::fromLatin1(kLtpExample).arg(5));
+    Scenario again;
+    QString error;
+    ASSERT_TRUE(Scenario::fromJson(s.toJson(), again, error)) << error.toStdString();
+    EXPECT_EQ(s.toJson(), again.toJson());
+    ASSERT_EQ(s.steps.size(), again.steps.size());
+    for (size_t i = 0; i < s.steps.size(); ++i) EXPECT_EQ(s.steps[i].describe(), again.steps[i].describe());
+}
+
+// -------------------------------------------------------------------------------------------
+// Runs over loopback
+// -------------------------------------------------------------------------------------------
+
+// Acceptance criterion of R2: the example passes in LTP 10 times in a row...
+TEST(ScenarioRun, LtpExamplePassesTenRuns)
+{
+    const Scenario scenario = parse(QString::fromLatin1(kLtpExample).arg(4301));
+    const RunOutcome o = run(scenario, 10);
+    ASSERT_TRUE(o.finished) << "timeout";
+    EXPECT_TRUE(o.allPassed);
+    EXPECT_EQ(10, o.runsDone);
+    EXPECT_EQ(10, o.runsPassed);
+    printFailures(scenario, o);
+
+    // Every step executed on time (the runner thread is the test thread here)
+    ASSERT_EQ(10 * scenario.steps.size(), o.results.size());
+    for (const auto & r : o.results) EXPECT_LT(r.actual - r.planned, 100) << "run " << r.run << " step " << r.index;
+    EXPECT_TRUE(o.csv.startsWith(QStringLiteral("Run,Step,Planned (ms),Actual (ms),Delay (ms),Action,Result,Detail\r\n")));
+}
+
+// ...and fails in HTP (the reference receiver merge overridden)
+TEST(ScenarioRun, LtpExampleFailsInHtp)
+{
+    const Scenario scenario = parse(QString::fromLatin1(kLtpExample).arg(4302));
+    const RunOutcome o = run(scenario, 1, static_cast<int>(Preferences::RxMergeMode::HTP));
+    ASSERT_TRUE(o.finished) << "timeout";
+    EXPECT_FALSE(o.allPassed);
+    ASSERT_EQ(scenario.steps.size(), o.results.size());
+    // Step 4 (the first expect): A wins with 200 in HTP
+    EXPECT_FALSE(o.results[3].passed);
+    EXPECT_TRUE(o.results[3].detail.contains(QStringLiteral("200 from A"))) << o.results[3].detail.toStdString();
+    // The last expect passes in HTP too
+    EXPECT_TRUE(o.results.back().passed) << o.results.back().detail.toStdString();
+    // Preferences restored
+    EXPECT_EQ(Preferences::RxMergeMode::HTP, Preferences::Instance().GetRxMergeMode());
+}
+
+// Priority, preview and stop actions reach the reference receiver
+TEST(ScenarioRun, PriorityPreviewAndStopActions)
+{
+    const Scenario scenario = parse(QStringLiteral(R"({
+      "sources": {
+        "A": { "universe": 4303, "priority": 100 },
+        "B": { "universe": 4303, "priority": 100 }
+      },
+      "steps": [
+        { "t": 0,    "do": "start", "source": ["A", "B"] },
+        { "t": 1800, "do": "levels", "source": "A", "range": [1, 4], "value": 10 },
+        { "t": 1800, "do": "levels", "source": "B", "range": [1, 4], "value": 50 },
+        { "t": 2100, "expect": { "universe": 4303, "range": [1, 4], "value": 50, "source": "B" } },
+        { "t": 2200, "do": "priority", "source": "A", "value": 150 },
+        { "t": 2400, "expect": { "universe": 4303, "range": [1, 4], "value": 10, "source": "A" } },
+        { "t": 2500, "do": "preview", "source": "A", "value": true },
+        { "t": 2700, "expect": { "universe": 4303, "range": [1, 4], "value": 50, "source": "B" } },
+        { "t": 2800, "do": "preview", "source": "A", "value": false },
+        { "t": 3000, "expect": { "universe": 4303, "range": [1, 4], "value": 10, "source": "A" } },
+        { "t": 3100, "do": "stop", "source": "A" },
+        { "t": 3300, "expect": { "universe": 4303, "range": [1, 4], "value": 50, "source": "B" } },
+        { "t": 3400, "do": "stop", "source": "B" },
+        { "t": 3600, "expect": { "universe": 4303, "range": [1, 4], "value": null } }
+      ]
+    })"));
+    const RunOutcome o = run(scenario, 1);
+    ASSERT_TRUE(o.finished) << "timeout";
+    EXPECT_TRUE(o.allPassed);
+    printFailures(scenario, o);
+}

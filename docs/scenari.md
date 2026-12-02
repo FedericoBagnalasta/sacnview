@@ -1,0 +1,146 @@
+# Scenari di test (roadmap R2, fase 2)
+
+Un test si descrive in un file JSON e si riesegue identico: più sorgenti, azioni a tempi precisi e
+risultati attesi, verificati sul ricevitore di riferimento di sACNView (R1,
+[ricevitore-di-riferimento.md](ricevitore-di-riferimento.md)).
+
+## Cosa è stato aggiunto
+
+- **Finestra Scenario** (pulsante "Scenario" nella barra a sinistra):
+  - **Load...** e **Reload** caricano un file `.json`; gli errori indicano il passo e la chiave;
+  - **Runs**: quante esecuzioni consecutive;
+  - **Reference receiver merge**: la modalità dello scenario, oppure HTP o LTP al suo posto (per
+    esempio, per vedere che uno scenario LTP fallisce in HTP);
+  - **Start** e **Stop**; la tabella mostra per ogni passo il ritardo e, per i controlli, l'esito
+    e il valore letto; sotto, il log;
+  - **Save Report...** salva in CSV ogni passo eseguito: esecuzione, passo, tempo previsto ed
+    effettivo, ritardo, azione, esito, dettaglio.
+- **Codice**: `src/scenario/scenario.*` (formato, lettura e scrittura JSON),
+  `src/scenario/scenariorunner.*` (esecuzione e verifica), `src/ui/scenariowindow.*` e
+  `ui/scenariowindow.ui`.
+- **Esempio**: [scenari/ltp-due-sorgenti.json](scenari/ltp-due-sorgenti.json).
+
+## Formato
+
+```json
+{
+  "name": "LTP - due sorgenti alla stessa priorità",
+  "description": "testo libero",
+  "receiver": { "merge": "ltp", "sync": false, "preroll": 2000 },
+  "sources": {
+    "A": { "universe": 1, "priority": 100, "name": "Scenario A" },
+    "B": { "universe": 1, "priority": 100, "name": "Scenario B" }
+  },
+  "steps": [
+    { "t": 0,    "do": "start", "source": ["A", "B"] },
+    { "t": 1800, "do": "levels", "source": "A", "range": [1, 10], "value": 200 },
+    { "t": 2000, "do": "levels", "source": "B", "range": [1, 10], "value": 50 },
+    { "t": 2300, "expect": { "universe": 1, "range": [1, 10], "value": 50, "source": "B" } },
+    { "t": 2400, "do": "stop", "source": "B", "terminate": false },
+    { "t": 5600, "expect": { "universe": 1, "range": [1, 10], "value": 200, "source": "A" } }
+  ]
+}
+```
+
+Le chiavi sconosciute sono un errore, per non perdere un refuso.
+
+**`receiver`** (facoltativo): il ricevitore di riferimento durante lo scenario.
+
+| Chiave | Valori | Default |
+|---|---|---|
+| `merge` | `"htp"`, `"ltp"` | `"htp"` |
+| `sync` | Universe Synchronization applicata in ricezione | `false` |
+| `preroll` | ms di ascolto prima di t = 0 (0-60000) | 2000 |
+
+Le Preferenze di ricezione vengono impostate all'avvio e ripristinate alla fine.
+
+**`sources`**: una voce per sorgente; la chiave è l'identificativo usato nei passi.
+
+| Chiave | Valori | Default |
+|---|---|---|
+| `universe` | 1-63999 | obbligatoria |
+| `name` | nome sulla rete | l'identificativo |
+| `priority` | 0-200 | 100 |
+| `priorityMode` | `"perSource"`, `"perAddress"` (0xDD) | `"perSource"` |
+| `pap` | priorità per indirizzo: un numero (tutti gli indirizzi) o una lista di `{ "range": [da, a] \| "address": n, "value": 0-200 }` | `priority` su tutti |
+| `sync` | indirizzo di sync, 0 = nessuno | 0 |
+| `forceSync` | bit Force_Synchronization | `false` |
+| `slotCount` | 1-512 | 512 |
+| `unicast` | indirizzo IPv4; assente = multicast | multicast |
+| `preview` | bit Preview_Data all'avvio | `false` |
+
+**`steps`**: ogni passo ha `t`, in ms dall'inizio dell'esecuzione, e `do` (azione) oppure `expect`
+(controllo). I passi vengono ordinati per tempo; a parità di tempo vale l'ordine nel file.
+`source` è un identificativo o una lista. Gli indirizzi sono 1-512: `"range": [da, a]` oppure
+`"address": n`; senza nessuno dei due, tutti.
+
+| Azione | Chiavi | Effetto |
+|---|---|---|
+| `start` | `source` | avvia la trasmissione con i livelli impostati fin lì |
+| `stop` | `source`, `terminate` (default `true`) | ferma; con `false` senza Stream_Terminated (il ricevitore perde la sorgente al timeout) |
+| `levels` | `source`, `range`/`address`, `value` 0-255 | imposta i livelli |
+| `priority` | `source`, `value` 0-200 | priorità della sorgente |
+| `pap` | `source`, `range`/`address`, `value` 0-200 | priorità per indirizzo (inviate in `perAddress`) |
+| `priorityMode` | `source`, `mode` | `"perSource"` / `"perAddress"`, con il passaggio senza interruzioni già esistente |
+| `sync` | `source`, `address` | indirizzo di sync (0 = nessuno) |
+| `forceSync` | `source`, `value` | bit Force_Synchronization |
+| `preview` | `source`, `value` | bit Preview_Data |
+
+**`expect`**: `universe`, `range`/`address`, `value` (0-255, oppure `null` = nessuna sorgente) e,
+facoltativo, `source`: la sorgente che deve vincere. Il controllo legge il risultato del merge
+all'istante `t` e passa se **tutti** gli indirizzi corrispondono.
+
+## Come funziona
+
+- **Esecuzione**: `ScenarioRunner` gira in un thread dedicato (priorità massima), con un
+  `QElapsedTimer` come orologio e un `QTimer` preciso fino al passo successivo. Per ogni passo
+  registra il tempo previsto e quello effettivo.
+- **Sorgenti**: un `sACNSentUniverse` per sorgente, le stesse API della finestra Transmit. Un
+  cambio di livelli segna l'universo da inviare: su Windows il ciclo di trasmissione non dorme,
+  quindi parte subito. Ogni sorgente ha lo stesso CID in tutte le esecuzioni.
+- **Ricevitore di riferimento**: i listener dell'applicazione (`sACNManager`), gli stessi della
+  Universe View, per gli universi dei controlli.
+  - **Preroll** (default 2 s): ascolto prima di t = 0, così il listener ha sempre finito i primi
+    1,5 s di campionamento.
+  - Di conseguenza una sorgente nuova entra nel merge solo dopo 1,5 s (se non invia 0xDD, vedi S3
+    in [scelte-implementative.md](scelte-implementative.md)): i primi cambi da verificare vanno
+    messi almeno 1,5 s dopo lo `start`, come nell'esempio.
+- **Più esecuzioni**: ogni esecuzione riparte dalla configurazione del file (priorità, PAP,
+  modalità, sync, preview; livelli a 0). Alla fine di ognuna le sorgenti ancora attive si fermano
+  con Stream_Terminated, poi una pausa di 1,5 s. Così il ricevitore le perde e all'esecuzione
+  successiva tornano come nuove.
+- **Esito**: un'esecuzione passa se passano tutti i suoi controlli; lo scenario passa se passano
+  tutte le esecuzioni.
+
+## Test
+
+`tests/test_scenario.cpp`:
+
+- le sorgenti sono vere (`sACNSentUniverse`) e inviano in unicast a `127.0.0.3`;
+- un socket UDP legato lì passa ogni datagramma al listener del suo universo con
+  `processDatagram()`;
+- i listener non sono avviati: un timer fa quello che fa il timer di background (scadenza delle
+  sorgenti, merge), e il campionamento viene chiuso subito, come dopo il preroll.
+
+| Test | Cosa verifica |
+|---|---|
+| `ScenarioFormat.ParsesSourcesReceiverAndSteps` | tutte le chiavi di sorgenti, ricevitore e passi; ordinamento per tempo |
+| `ScenarioFormat.RejectsInvalidScenarios` | errori di JSON, chiavi sconosciute, sorgenti e azioni inesistenti, valori fuori intervallo, con il numero del passo |
+| `ScenarioFormat.JsonRoundTrip` | scrittura e rilettura danno lo stesso scenario |
+| `ScenarioRun.LtpExamplePassesTenRuns` | criterio di accettazione di R2: l'esempio passa in LTP 10 volte di seguito; ritardo di ogni passo sotto i 100 ms |
+| `ScenarioRun.LtpExampleFailsInHtp` | lo stesso scenario fallisce in HTP sul primo controllo (vince A con 200); Preferenze ripristinate |
+| `ScenarioRun.PriorityPreviewAndStopActions` | priorità, preview e stop arrivano al ricevitore e cambiano il vincitore |
+
+## Limiti
+
+- Il controllo è istantaneo, senza finestra di tolleranza: va messo a qualche centinaio di ms dal
+  cambio che verifica. Nell'applicazione il merge di background gira ogni 500 ms: una perdita per
+  timeout può arrivare fino a 500 ms dopo i 2,5 s.
+- Modalità di merge e sync del ricevitore di riferimento valgono per tutto lo scenario e sono le
+  Preferenze globali: durante lo scenario anche le Universe View aperte le usano.
+- Non c'è ancora il salvataggio della configurazione delle finestre Transmit come scenario (R2.4).
+- I test usano l'unicast su loopback. Con il multicast sulla stessa macchina conta l'interfaccia
+  scelta nelle Preferenze, come per la Universe View.
+- Le azioni di fault injection di R3 (sospensione del sync) non esistono ancora.
+- Le scelte arbitrarie sono in [scelte-implementative.md](scelte-implementative.md), sezione
+  "Scenari".

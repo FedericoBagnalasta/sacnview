@@ -10,7 +10,9 @@ in [roadmap.md](roadmap.md).
 durante la trasmissione. Ferma la sorgente senza i 3 pacchetti di Stream_Terminated, su 0x00 e
 su 0xDD: il ricevitore se ne accorge solo dopo il suo timeout di perdita dati (2,5 s). Serve a
 provare la perdita della sorgente vincente in HTP/LTP e con PAP. Non è conforme a E1.31, quindi
-non va usato come stop normale.
+non va usato come stop normale. Lo stop normale invece manda ora i 3 pacchetti di Stream_Terminated
+subito (prima il primo partiva al keep-alive successivo, fino a ~850 ms dopo; test
+`StopTerminatesAtOnce`).
 
 **Preview modificabile durante la trasmissione (R5.4).** La casella **Blind-mode data** resta
 attiva durante la trasmissione (solo E1.31 ratified): il bit Preview_Data cambia nei pacchetti
@@ -39,6 +41,7 @@ In `tests/test_sender_packets.cpp`:
 | Test | Cosa verifica |
 |---|---|
 | `StopWithoutTerminateIsSilent` | dopo lo stop nessun pacchetto 0x00 né 0xDD, e nessun pacchetto con Stream_Terminated |
+| `StopTerminatesAtOnce` | stop normale: i 3 Stream_Terminated su 0x00 escono entro 300 ms dallo stop, il primo entro 100 ms |
 | `PreviewChangesWhileSending` | il bit Preview_Data compare e scompare su 0x00 e 0xDD subito dopo il comando, senza Stream_Terminated e con sequenza continua |
 
 ## Limiti

@@ -17,6 +17,7 @@
 #include "aboutdialog.h"
 #include "glscopewindow.h"
 #include "multiuniverse.h"
+#include "scenariowindow.h"
 #include "multiview.h"
 #include "pcapplayback.h"
 #include "preferences.h"
@@ -354,6 +355,12 @@ void MDIMainWindow::on_actionPCAPPlayback_triggered()
 {
     PcapPlayback * pcapPlayback = new PcapPlayback(this);
     showWidgetAsSubWindow(pcapPlayback);
+}
+
+void MDIMainWindow::on_actionScenario_triggered()
+{
+    ScenarioWindow * scenario = new ScenarioWindow(this);
+    showWidgetAsSubWindow(scenario);
 }
 
 void MDIMainWindow::on_sbUniversesCount_editingFinished()
