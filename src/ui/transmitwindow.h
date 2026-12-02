@@ -27,6 +27,7 @@
 
 class QCheckBox;
 class QGroupBox;
+class QLineEdit;
 
 class sACNSentUniverse;
 class sACNEffectEngine;
@@ -107,6 +108,10 @@ private:
     // streams, shown only in advanced test mode (Preferences)
     void setupAdvancedPap();
     void syncAdvancedPap();
+    // Source faults (roadmap R5, docs/fault-injection.md), advanced test mode only
+    void setupSourceFaults();
+    QGroupBox * m_gbSourceFaults = nullptr;
+    QLineEdit * m_leCid = nullptr;
     QGroupBox * m_gbAdvancedPap = nullptr;
     QCheckBox * m_cbDmxSuspended = nullptr;
     QCheckBox * m_cbPapSuspended = nullptr;

@@ -43,7 +43,7 @@ Stima indicativa: **S** = piccola modifica locale, **M** = più file con nuova i
 
 Voci piccole e indipendenti, da fare anche prima di R1/R2. Stato dopo la fase 1:
 
-- **Stop senza Stream_Terminated** (R5.1): fatto, pulsante "Stop (timeout)" nella Transmit
+- **Stop senza Stream_Terminated** (R5.1): fatto, pulsante "Stop (timeout)" nella Transmit (dalla fase 3c in modalità test avanzata)
   ([fault-injection.md](fault-injection.md)).
 - **Preview modificabile durante la trasmissione** (R5.4): fatto
   ([fault-injection.md](fault-injection.md)).
@@ -60,7 +60,7 @@ Voci piccole e indipendenti, da fare anche prima di R1/R2. Stato dopo la fase 1:
 1. **Fase 0** — R0 (completata).
 2. **Fase 1** — Quick win + R1 (ricevitore di riferimento) (completata; R3.1 fatto nella fase 3a).
 3. **Fase 2** — R2 (sequencer), usando R1 per verificare gli scenari su loopback (completata, salvo il salvataggio della configurazione delle finestre Transmit).
-4. **Fase 3** — R3, R4, R5 (le azioni di fault injection diventano anche azioni dello scenario), in tre commit: 3a R3 (completata), 3b R4 (completata), 3c R5.
+4. **Fase 3** — R3, R4, R5 (le azioni di fault injection diventano anche azioni dello scenario), in tre commit: 3a R3, 3b R4 e 3c R5, tutte completate.
 5. **Fase 4** — R6, R7.
 
 ---
@@ -152,7 +152,7 @@ scelte sono in [scelte-implementative.md](scelte-implementative.md), sezione "Sc
 | R2.3 Verifica sul ricevitore di riferimento, esito per passo e complessivo | fatto (controllo istantaneo) |
 | R2.4 Finestra Scenario: carica, avvia, ferma, ripeti, avanzamento, log, report | fatto |
 | R2.4 Salvataggio della configurazione delle finestre Transmit come scenario | da fare |
-| Azioni di fault injection | R3 fatto (fase 3a: `syncFault`, `syncSkip`, `syncMaster`); R4 fatto (fase 3b: `papSuspend`, `dmxSuspend`, chiavi PAP delle sorgenti); R5 con la fase 3c |
+| Azioni di fault injection | R3 fatto (fase 3a: `syncFault`, `syncSkip`, `syncMaster`); R4 fatto (fase 3b: `papSuspend`, `dmxSuspend`, chiavi PAP delle sorgenti); R5 fatto (fase 3c: `pause`, `terminateResume`, `sequence`, `cid` delle sorgenti, priorità fino a 255) |
 
 **Obiettivo.** Descrivere un test come file e rieseguirlo identico: più sorgenti, azioni a tempi
 precisi, risultati attesi.
@@ -306,6 +306,22 @@ Questi casi vanno in un riquadro "PAP avanzato" della Transmit e come azioni del
 
 ## R5 — Fault injection generale sulle sorgenti
 
+**Stato: completata nella fase 3c** (vedi [fault-injection.md](fault-injection.md)): riquadro
+Source faults nella Transmit e Stop (timeout), entrambi in modalità test avanzata, più le azioni e
+le chiavi degli scenari. Il criterio di accettazione è un test in CI
+(`ScenarioRun.WinningSourcePausedAndTerminated`). Le scelte sono in
+[scelte-implementative.md](scelte-implementative.md) (G1-G11).
+
+| Voce | Stato |
+|---|---|
+| R5.1 Stop senza Stream_Terminated | fatto (fase 1); ora in modalità test avanzata |
+| R5.2 Stream_Terminated senza fermarsi | fatto (Terminate & Resume, `terminateResume`); Stream_Terminated solo sullo 0x00 |
+| R5.3 Pausa di N ms | fatto (Pause, `pause`) |
+| R5.4 Preview modificabile | fatto (fase 1) |
+| R5.5 Anomalie di sequenza | fatto (perso, salto, duplicato, vecchio, ripartenza da 0; `sequence`) |
+| R5.6 CID manuale | fatto (campo CID, `cid` delle sorgenti); CID duplicato su più IP solo con due PC |
+| R5.7 Priorità della sorgente oltre 200 | nella UI con la preferenza esistente; negli scenari fino a 255 |
+
 **Obiettivo.** Provare il merge quando una sorgente si comporta male, in particolare quando la
 sorgente vincente sparisce.
 
@@ -321,8 +337,8 @@ sorgente vincente sparisce.
 
 Interfaccia: riquadro "Fault injection" nella Transmit, visibile solo con un'opzione nelle
 Preferenze ("Modalità test avanzata"), per non confondere chi usa lo strumento normalmente.
-Nella fase 1 il pulsante "Stop (timeout)" è sempre visibile, con un tooltip che lo descrive:
-l'opzione arriverà con il resto di R5.
+Nella fase 1 il pulsante "Stop (timeout)" era sempre visibile; dalla fase 3c anche lui dipende
+dall'opzione, che si chiama "Advanced test mode" (il riquadro si chiama "Source faults").
 
 **Regola da mantenere.** Le iniezioni di guasti non devono violare le regole di `CLAUDE.md`
 quando non sono attive: in particolare, mai Stream_Terminated su un flusso 0xDD a trasmissione

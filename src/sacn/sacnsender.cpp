@@ -357,6 +357,34 @@ void sACNSentUniverse::setPapRate(float hz)
     if (!m_isSending || !m_priorityActive) return;
     CStreamServer::getInstance()->setKeepAliveRate(m_priorityHandle, m_papRate > 0 ? m_papRate : E1_11::MIN_REFRESH_RATE_HZ);
 }
+
+void sACNSentUniverse::pause(int ms)
+{
+    if (!m_isSending) return;
+    if (m_dmxStartTimer) m_dmxStartTimer->stop();
+    // The timed fault replaces the explicit suspensions: both streams go on at its end
+    m_dmxSuspended = false;
+    m_papSuspended = false;
+    CStreamServer::getInstance()->suspendFor(m_handle, ms);
+    if (m_priorityActive) CStreamServer::getInstance()->suspendFor(m_priorityHandle, ms);
+}
+
+void sACNSentUniverse::terminateAndResume(int gapMs)
+{
+    if (!m_isSending) return;
+    if (m_dmxStartTimer) m_dmxStartTimer->stop();
+    m_dmxSuspended = false;
+    m_papSuspended = false;
+    CStreamServer::getInstance()->terminateAndResume(m_handle, gapMs);
+    // The 3 Stream_Terminated packets on 0x00 take a few tens of ms (quick repeats)
+    if (m_priorityActive) CStreamServer::getInstance()->suspendFor(m_priorityHandle, std::max(0, gapMs) + 100);
+}
+
+void sACNSentUniverse::injectSequenceFault(int fault, int value)
+{
+    if (!m_isSending) return;
+    CStreamServer::getInstance()->injectSequenceFault(m_handle, static_cast<CStreamServer::SequenceFault>(fault), value);
+}
 void sACNSentUniverse::endPapHandover()
 {
     if (!m_isSending || !m_priorityActive || m_priorityMode != PriorityMode::PER_SOURCE) return;
@@ -675,6 +703,18 @@ void CStreamServer::TickLoop()
 
         QMutexLocker locker(&m_writeMutex);
 
+        // Fault injection: end of a timed suspension (suspendFor, terminateAndResume), before the
+        // sync groups are computed so that the universe goes on with its group
+        for (auto & u : m_multiverse)
+        {
+            if (u.psend && u.suspended && u.auto_resume && u.resume_timer.Expired())
+            {
+                u.suspended = false;
+                u.auto_resume = false;
+                u.isdirty = true;
+            }
+        }
+
         // Universe Synchronization (E1.31-2018 section 11), pass 1:
         // collect the sync addresses with at least one universe due to send in this tick.
         // All the other universes sharing that address are sent in the same tick,
@@ -730,6 +770,18 @@ void CStreamServer::TickLoop()
             //then it's time to kill it
             if (it->num_terminates >= 3)
             {
+                if (it->resume_after_terminate >= 0)
+                {
+                    // Fault injection R5.2: the stream goes on after a pause, as the same source
+                    SetStreamTerminated(it->psend, false);
+                    it->num_terminates = 0;
+                    it->num_suppress_remaining = 0;
+                    it->suspended = true;
+                    it->auto_resume = true;
+                    it->resume_timer.SetInterval(std::chrono::milliseconds(it->resume_after_terminate));
+                    it->resume_after_terminate = -1;
+                    continue;
+                }
                 DoDestruction(it->handle);
             }
 
@@ -748,20 +800,55 @@ void CStreamServer::TickLoop()
 
                 //Add the sequence number and send
                 quint8 * pseq = GetPSeq(it->cid, it->number);
-                SetStreamHeaderSequence(it->psend, *pseq, it->version == sACNProtocolDraft);
-                (*pseq)++;
+                // Fault injection R5.5: one-shot sequence anomaly
+                quint8 sequence = *pseq;
+                bool advance = true;
+                bool write = true;
+                int copies = 1;
+                switch (it->seq_fault)
+                {
+                    case SequenceFault::Drop:
+                        write = false;
+                        if (--it->seq_fault_value <= 0) it->seq_fault = SequenceFault::None;
+                        break;
+                    case SequenceFault::Jump:
+                        *pseq = static_cast<quint8>(*pseq + it->seq_fault_value);
+                        sequence = *pseq;
+                        it->seq_fault = SequenceFault::None;
+                        break;
+                    case SequenceFault::Duplicate:
+                        copies = 2;
+                        it->seq_fault = SequenceFault::None;
+                        break;
+                    case SequenceFault::Old:
+                        sequence = static_cast<quint8>(*pseq - it->seq_fault_value);
+                        advance = false;
+                        it->seq_fault = SequenceFault::None;
+                        break;
+                    case SequenceFault::Reset:
+                        *pseq = 0;
+                        sequence = 0;
+                        it->seq_fault = SequenceFault::None;
+                        break;
+                    case SequenceFault::None: break;
+                }
+                SetStreamHeaderSequence(it->psend, sequence, it->version == sACNProtocolDraft);
+                if (advance) (*pseq)++;
 
                 // Pathway Connectivity Secure DMX Protocol
                 if (it->version == sACNProtocolPathwaySecure)
                     PathwaySecure::ApplyStreamSecurity(it->psend, it->sendsize, it->cid, it->password);
 
                 // Write to the wire
-                quint64 result = m_sendsock
-                                     ->writeDatagram((char *)it->psend, it->sendsize, it->sendaddr, STREAM_IP_PORT);
-
-                if (result != it->sendsize)
+                for (int copy = 0; write && copy < copies; ++copy)
                 {
-                    qDebug() << "Error sending datagram : " << m_sendsock->errorString();
+                    quint64 result = m_sendsock
+                                         ->writeDatagram((char *)it->psend, it->sendsize, it->sendaddr, STREAM_IP_PORT);
+
+                    if (result != it->sendsize)
+                    {
+                        qDebug() << "Error sending datagram : " << m_sendsock->errorString();
+                    }
                 }
 
                 if (GetStreamTerminated(it->psend))
@@ -916,6 +1003,9 @@ bool CStreamServer::CreateUniverse(
     m_multiverse[handle].start_code = start_code;
     m_multiverse[handle].isdirty = false;
     m_multiverse[handle].suspended = false; // handles are reused
+    m_multiverse[handle].auto_resume = false;
+    m_multiverse[handle].resume_after_terminate = -1;
+    m_multiverse[handle].seq_fault = SequenceFault::None;
     m_multiverse[handle].num_terminates = 0;
     setSendFrequency(handle, minimum_send_rate, maximum_send_rate);
     m_multiverse[handle].version = version;
@@ -1047,6 +1137,8 @@ void CStreamServer::DestroyUniverse(uint handle)
             // dirty send also triggers the 3 quick repeats, so the 3 packets go out together.
             if (m_multiverse[handle].psend) m_multiverse[handle].isdirty = true;
             m_multiverse[handle].suspended = false; // the Stream_Terminated packets go out
+            m_multiverse[handle].auto_resume = false;
+            m_multiverse[handle].resume_after_terminate = -1; // a real stop: no resume
         }
     }
 }
@@ -1077,6 +1169,36 @@ void CStreamServer::setKeepAliveRate(uint handle, float hz)
     typedef std::chrono::microseconds period_t;
     m_multiverse[handle].send_interval.SetInterval(period_t(static_cast<period_t::rep>(period_t::period().den / hz)));
     m_multiverse[handle].send_interval.Reset();
+}
+
+void CStreamServer::suspendFor(uint handle, int ms)
+{
+    QMutexLocker locker(&m_writeMutex);
+    if (handle >= m_multiverse.size() || !m_multiverse[handle].psend) return;
+    m_multiverse[handle].suspended = true;
+    m_multiverse[handle].auto_resume = true;
+    m_multiverse[handle].resume_timer.SetInterval(std::chrono::milliseconds(std::max(0, ms)));
+}
+
+void CStreamServer::terminateAndResume(uint handle, int gapMs)
+{
+    QMutexLocker locker(&m_writeMutex);
+    if (handle >= m_multiverse.size() || !m_multiverse[handle].psend) return;
+    universe & u = m_multiverse[handle];
+    if (u.version == sACNProtocolDraft) return; // no Stream_Terminated in draft sACN
+    u.suspended = false;
+    u.auto_resume = false;
+    u.resume_after_terminate = std::max(0, gapMs);
+    SetStreamTerminated(u.psend, true);
+    u.isdirty = true; // the 3 packets go out now
+}
+
+void CStreamServer::injectSequenceFault(uint handle, SequenceFault fault, int value)
+{
+    QMutexLocker locker(&m_writeMutex);
+    if (handle >= m_multiverse.size() || !m_multiverse[handle].psend) return;
+    m_multiverse[handle].seq_fault = fault;
+    m_multiverse[handle].seq_fault_value = std::max(1, value);
 }
 
 //Perform the logical destruction and cleanup of a universe and its related

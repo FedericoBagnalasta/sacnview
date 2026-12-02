@@ -1253,3 +1253,164 @@ TEST_F(SenderPackets, PapKeepAliveRate)
     EXPECT_GE(dd.size(), 15u);
     EXPECT_LE(dd.size(), 25u);
 }
+
+// -------------------------------------------------------------------------------------------
+// Source fault injection (roadmap R5, docs/fault-injection.md)
+// -------------------------------------------------------------------------------------------
+
+namespace
+{
+    // Sequence steps different from +1 between consecutive packets (mod 256), with their index
+    std::vector<std::pair<size_t, quint8>> sequenceAnomalies(const std::vector<Packet> & packets)
+    {
+        std::vector<std::pair<size_t, quint8>> out;
+        for (size_t i = 1; i < packets.size(); ++i)
+        {
+            const quint8 step = static_cast<quint8>(packets[i].sequence - packets[i - 1].sequence);
+            if (step != 1) out.emplace_back(i, step);
+        }
+        return out;
+    }
+} // namespace
+
+// R5.3: both streams stop for the pause, without Stream_Terminated, then go on by themselves
+TEST_F(SenderPackets, SourcePauseResumesAlone)
+{
+    auto & s = makeSource(3701);
+    auto pap = papPattern(150, 50);
+    s.setPerChannelPriorities(pap.data());
+    s.setPriorityMode(PriorityMode::PER_ADDRESS);
+    s.startSending();
+    m_capture->pump(800);
+
+    const qint64 tPause = m_capture->now();
+    s.pause(1000);
+    s.setLevel(static_cast<quint16>(0), static_cast<quint8>(42)); // sent at the end of the pause
+    m_capture->pump(1600);
+
+    EXPECT_TRUE(between(dataOf(s), tPause + kSettleMs, tPause + 950).empty()) << "packets during the pause";
+    const auto dmx = between(dataOf(s, STARTCODE_DMX), tPause + 950, m_capture->now());
+    const auto dd = between(dataOf(s, STARTCODE_PRIORITY), tPause + 950, m_capture->now());
+    ASSERT_FALSE(dmx.empty()) << "0x00 not resumed";
+    ASSERT_FALSE(dd.empty()) << "0xDD not resumed";
+    EXPECT_LT(dmx.front().t - tPause, 1150);
+    EXPECT_LT(dd.front().t - tPause, 1150);
+    EXPECT_EQ(42, static_cast<quint8>(dmx.front().payload[0])) << "the change made during the pause is sent";
+    for (const auto & p : dataOf(s)) EXPECT_FALSE(p.terminated());
+    expectContinuousSequence(dataOf(s));
+    EXPECT_TRUE(s.isSending());
+}
+
+// R5.2: 3 Stream_Terminated packets on 0x00 (none on 0xDD), then the same source goes on
+TEST_F(SenderPackets, TerminateAndResume)
+{
+    auto & s = makeSource(3702);
+    auto pap = papPattern(150, 50);
+    s.setPerChannelPriorities(pap.data());
+    s.setPriorityMode(PriorityMode::PER_ADDRESS);
+    s.startSending();
+    m_capture->pump(800);
+
+    const qint64 tTerminate = m_capture->now();
+    s.terminateAndResume(800);
+    m_capture->pump(1800);
+
+    const auto dmx = dataOf(s, STARTCODE_DMX);
+    std::vector<Packet> terminated;
+    std::copy_if(dmx.begin(), dmx.end(), std::back_inserter(terminated), [](const Packet & p) { return p.terminated(); });
+    ASSERT_EQ(3u, terminated.size());
+    EXPECT_LT(terminated.back().t - tTerminate, 200) << "Stream_Terminated packets not sent at once";
+    for (const auto & p : dataOf(s, STARTCODE_PRIORITY)) EXPECT_FALSE(p.terminated()) << "Stream_Terminated on 0xDD";
+
+    const qint64 tLast = terminated.back().t;
+    const auto resumed = between(dmx, tLast + 1, m_capture->now());
+    ASSERT_FALSE(resumed.empty()) << "0x00 not resumed";
+    EXPECT_FALSE(resumed.front().terminated());
+    EXPECT_GE(resumed.front().t - tLast, 750) << "gap too short";
+    EXPECT_LT(resumed.front().t - tLast, 1000) << "gap too long";
+    EXPECT_TRUE(between(dataOf(s, STARTCODE_PRIORITY), tTerminate + kSettleMs, tTerminate + 750).empty()) << "0xDD during the gap";
+    EXPECT_FALSE(between(dataOf(s, STARTCODE_PRIORITY), tTerminate + 750, m_capture->now()).empty()) << "0xDD not resumed";
+    EXPECT_TRUE(s.isSending());
+}
+
+// R5.5: the 0x00 packets of a source while its levels change every 60 ms (each change also
+// brings 3 quick repeats), with the sequence anomaly injected in the middle
+class SenderSequenceFaults : public SenderPackets
+{
+protected:
+
+    std::vector<Packet> runFault(quint16 universe, CStreamServer::SequenceFault fault, int value)
+    {
+        auto & s = makeSource(universe);
+        s.startSending();
+        for (int i = 0; i < 8; ++i)
+        {
+            s.setLevel(static_cast<quint16>(0), static_cast<quint8>(i + 1));
+            m_capture->pump(60);
+        }
+        s.injectSequenceFault(static_cast<int>(fault), value);
+        for (int i = 0; i < 8; ++i)
+        {
+            s.setLevel(static_cast<quint16>(0), static_cast<quint8>(i + 100));
+            m_capture->pump(60);
+        }
+        return dataOf(s, STARTCODE_DMX);
+    }
+};
+
+TEST_F(SenderSequenceFaults, Drop)
+{
+    const auto dmx = runFault(3703, CStreamServer::SequenceFault::Drop, 2);
+    const auto anomalies = sequenceAnomalies(dmx);
+    ASSERT_EQ(1u, anomalies.size());
+    EXPECT_EQ(3, anomalies.front().second) << "2 packets lost";
+}
+
+TEST_F(SenderSequenceFaults, Jump)
+{
+    const auto dmx = runFault(3704, CStreamServer::SequenceFault::Jump, 10);
+    const auto anomalies = sequenceAnomalies(dmx);
+    ASSERT_EQ(1u, anomalies.size());
+    EXPECT_EQ(11, anomalies.front().second);
+}
+
+TEST_F(SenderSequenceFaults, Duplicate)
+{
+    const auto dmx = runFault(3705, CStreamServer::SequenceFault::Duplicate, 1);
+    const auto anomalies = sequenceAnomalies(dmx);
+    ASSERT_EQ(1u, anomalies.size());
+    EXPECT_EQ(0, anomalies.front().second);
+    const size_t i = anomalies.front().first;
+    EXPECT_EQ(dmx[i - 1].payload, dmx[i].payload) << "not the same packet";
+}
+
+TEST_F(SenderSequenceFaults, Old)
+{
+    const auto dmx = runFault(3706, CStreamServer::SequenceFault::Old, 5);
+    const auto anomalies = sequenceAnomalies(dmx);
+    ASSERT_EQ(2u, anomalies.size());
+    EXPECT_EQ(static_cast<quint8>(-4), anomalies[0].second) << "4 numbers back from the last one sent";
+    EXPECT_EQ(5, anomalies[1].second) << "the sequence goes on from the last one sent";
+    EXPECT_EQ(anomalies[0].first + 1, anomalies[1].first);
+}
+
+TEST_F(SenderSequenceFaults, Reset)
+{
+    const auto dmx = runFault(3707, CStreamServer::SequenceFault::Reset, 1);
+    const auto anomalies = sequenceAnomalies(dmx);
+    ASSERT_EQ(1u, anomalies.size());
+    EXPECT_EQ(0, dmx[anomalies.front().first].sequence);
+    EXPECT_GT(dmx[anomalies.front().first - 1].sequence, 10) << "too few packets before the reset";
+}
+
+// R5.7: source priority above 200 (not valid in E1.31) in the header, as set
+TEST_F(SenderPackets, SourcePriorityAbove200)
+{
+    auto & s = makeSource(3708);
+    s.setPerSourcePriority(250);
+    s.startSending();
+    m_capture->pump(300);
+    const auto dmx = dataOf(s, STARTCODE_DMX);
+    ASSERT_FALSE(dmx.empty());
+    for (const auto & p : dmx) EXPECT_EQ(250, p.priority);
+}

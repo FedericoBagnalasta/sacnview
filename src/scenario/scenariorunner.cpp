@@ -57,9 +57,13 @@ ScenarioRunner::ScenarioRunner(const Scenario & scenario, ScenarioReceiver * rec
     m_timer.setTimerType(Qt::PreciseTimer);
     connect(&m_timer, &QTimer::timeout, this, &ScenarioRunner::onTimer);
 
-    // One CID per source, the same in every run
+    // One CID per source, the same in every run; a fixed "cid" can be shared by sources (R5.6)
     m_sources.resize(m_scenario.sources.size());
-    for (auto & s : m_sources) s.cid = CID::CreateCid();
+    for (size_t i = 0; i < m_sources.size(); ++i)
+    {
+        const QString & fixed = m_scenario.sources[i].cid;
+        m_sources[i].cid = fixed.isEmpty() ? CID::CreateCid() : CID::StringToCID(fixed.toLatin1().constData());
+    }
 }
 
 ScenarioRunner::~ScenarioRunner()
@@ -276,6 +280,9 @@ void ScenarioRunner::execute(const ScenarioStep & step, int index)
                 case ScenarioStep::Type::Preview: tx.setPreview(step.flag); break;
                 case ScenarioStep::Type::PapSuspend: tx.setPapSuspended(step.flag); break;
                 case ScenarioStep::Type::DmxSuspend: tx.setDmxSuspended(step.flag); break;
+                case ScenarioStep::Type::Pause: tx.pause(step.value); break;
+                case ScenarioStep::Type::TerminateResume: tx.terminateAndResume(step.value); break;
+                case ScenarioStep::Type::Sequence: tx.injectSequenceFault(step.sequenceFault, step.value); break;
                 default: break;
             }
         }

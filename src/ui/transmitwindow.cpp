@@ -26,7 +26,12 @@
 #include <QCheckBox>
 #include <QDoubleSpinBox>
 #include <QFormLayout>
+#include <QComboBox>
+#include <QGridLayout>
 #include <QGroupBox>
+#include <QHBoxLayout>
+#include <QLineEdit>
+#include <QPushButton>
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QMessageBox>
@@ -279,6 +284,7 @@ transmitwindow::transmitwindow(int universe, QWidget * parent)
         connect(m_sender.data(), &sACNSentUniverse::sendingTimeout, this, &transmitwindow::sourceTimeout);
     }
     setupAdvancedPap();
+    setupSourceFaults();
 
     if (!m_fxEngine)
     {
@@ -365,6 +371,101 @@ void transmitwindow::setupAdvancedPap()
 
     ui->gbSource->layout()->addWidget(m_gbAdvancedPap);
     m_gbAdvancedPap->setVisible(Preferences::Instance().GetAdvancedTestMode());
+}
+
+void transmitwindow::setupSourceFaults()
+{
+    m_gbSourceFaults = new QGroupBox(tr("Source faults (test, not E1.31 compliant)"), ui->gbSource);
+    auto * grid = new QGridLayout(m_gbSourceFaults);
+
+    // R5.3 pause
+    auto * sbPause = new QSpinBox(m_gbSourceFaults);
+    sbPause->setRange(10, 60000);
+    sbPause->setSingleStep(100);
+    sbPause->setValue(1000);
+    sbPause->setSuffix(tr(" ms"));
+    auto * btnPause = new QPushButton(tr("Pause"), m_gbSourceFaults);
+    btnPause->setToolTip(tr("0x00 and 0xDD stop for this time, without Stream_Terminated (receivers lose the source after 2.5 s)"));
+    grid->addWidget(new QLabel(tr("Pause"), m_gbSourceFaults), 0, 0);
+    grid->addWidget(sbPause, 0, 1);
+    grid->addWidget(btnPause, 0, 2);
+
+    // R5.2 Stream_Terminated, then resume
+    auto * sbGap = new QSpinBox(m_gbSourceFaults);
+    sbGap->setRange(0, 60000);
+    sbGap->setSingleStep(100);
+    sbGap->setValue(1000);
+    sbGap->setSuffix(tr(" ms"));
+    auto * btnTerminate = new QPushButton(tr("Terminate && Resume"), m_gbSourceFaults);
+    btnTerminate->setToolTip(tr("3 Stream_Terminated packets on 0x00, then the same source goes on after this gap"));
+    grid->addWidget(new QLabel(tr("Terminate, resume after"), m_gbSourceFaults), 1, 0);
+    grid->addWidget(sbGap, 1, 1);
+    grid->addWidget(btnTerminate, 1, 2);
+
+    // R5.5 sequence anomalies (order of CStreamServer::SequenceFault, without None)
+    auto * cbSequence = new QComboBox(m_gbSourceFaults);
+    cbSequence->addItem(tr("Drop packets"));
+    cbSequence->addItem(tr("Jump"));
+    cbSequence->addItem(tr("Duplicate packet"));
+    cbSequence->addItem(tr("Old sequence number"));
+    cbSequence->addItem(tr("Restart from 0"));
+    auto * sbSequence = new QSpinBox(m_gbSourceFaults);
+    sbSequence->setRange(1, 255);
+    sbSequence->setToolTip(tr("Drop: packets lost. Jump: numbers skipped. Old: how far back (1 = the last one sent)"));
+    auto * btnSequence = new QPushButton(tr("Inject"), m_gbSourceFaults);
+    auto * sequenceRow = new QHBoxLayout();
+    sequenceRow->addWidget(cbSequence);
+    sequenceRow->addWidget(sbSequence);
+    grid->addWidget(new QLabel(tr("Sequence"), m_gbSourceFaults), 2, 0);
+    grid->addLayout(sequenceRow, 2, 1);
+    grid->addWidget(btnSequence, 2, 2);
+
+    // R5.6 manual CID (restarts the source if it is sending)
+    m_leCid = new QLineEdit(m_gbSourceFaults);
+    auto * leCid = m_leCid;
+    leCid->setToolTip(tr("CID of the source, e.g. copied from another window to send a duplicate CID"));
+    auto * btnCid = new QPushButton(tr("Apply CID"), m_gbSourceFaults);
+    grid->addWidget(new QLabel(tr("CID"), m_gbSourceFaults), 3, 0);
+    grid->addWidget(leCid, 3, 1);
+    grid->addWidget(btnCid, 3, 2);
+
+    auto * note = new QLabel(
+        tr("Source priority above 200: enable \"Allow Priorities to exceed 200\" in the Preferences."),
+        m_gbSourceFaults);
+    note->setWordWrap(true);
+    grid->addWidget(note, 4, 0, 1, 3);
+
+    // The CID shown follows the source (created at the first Start if none)
+    const auto showCid = [this]() { m_leCid->setText(m_sender->cid().isNull() ? QString() : CID::CIDIntoQString(m_sender->cid())); };
+    showCid();
+    connect(m_sender.data(), &sACNSentUniverse::cidChange, this, showCid);
+    connect(btnPause, &QPushButton::clicked, this, [this, sbPause]() {
+        m_sender->pause(sbPause->value());
+        syncAdvancedPap();
+    });
+    connect(btnTerminate, &QPushButton::clicked, this, [this, sbGap]() {
+        m_sender->terminateAndResume(sbGap->value());
+        syncAdvancedPap();
+    });
+    connect(btnSequence, &QPushButton::clicked, this, [this, cbSequence, sbSequence]() {
+        m_sender->injectSequenceFault(cbSequence->currentIndex() + 1, sbSequence->value());
+    });
+    connect(btnCid, &QPushButton::clicked, this, [this, leCid]() {
+        const CID cid = CID::StringToCID(leCid->text().trimmed().toLatin1().constData());
+        if (cid.isNull())
+        {
+            QMessageBox::warning(this, tr("CID"), tr("Not a valid CID"));
+            leCid->setText(CID::CIDIntoQString(m_sender->cid()));
+            return;
+        }
+        m_sender->setCID(cid);
+    });
+
+    ui->gbSource->layout()->addWidget(m_gbSourceFaults);
+    const bool advanced = Preferences::Instance().GetAdvancedTestMode();
+    m_gbSourceFaults->setVisible(advanced);
+    // R5.1 Stop without Stream_Terminated is a fault injection too
+    ui->btnStopTimeout->setVisible(advanced);
 }
 
 void transmitwindow::syncAdvancedPap()
@@ -473,6 +574,8 @@ void transmitwindow::setUniverseOptsEnabled(bool enabled)
     // Preview_Data can be changed while transmitting (ratified E1.31 only)
     ui->cbBlind->setEnabled(ui->rbRatified->isChecked());
     ui->btnStopTimeout->setEnabled(!enabled);
+    // CID of the source (created at the first Start)
+    if (m_leCid && m_sender && !m_sender->cid().isNull()) m_leCid->setText(CID::CIDIntoQString(m_sender->cid()));
 
     if (enabled)
     {

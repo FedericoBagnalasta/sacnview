@@ -46,6 +46,7 @@ struct ScenarioSource
     int dmxStartDelay = 0; // ms the 0x00 stream waits at start
     quint16 papSlotCount = 0; // 0 = as slotCount
     double papRate = 0; // 0xDD keep-alive (Hz), 0 = default
+    QString cid; // R5.6: fixed CID (e.g. the same in two sources), empty = a new one
 };
 
 struct ScenarioStep
@@ -63,6 +64,9 @@ struct ScenarioStep
         Preview,
         PapSuspend, // fault injection on the 0xDD / 0x00 streams of a source (R4.2)
         DmxSuspend,
+        Pause, // fault injection on a source (R5)
+        TerminateResume,
+        Sequence,
         SyncFault, // fault injection on the sync of an address (R3), no source
         SyncSkip,
         SyncMaster,
@@ -75,7 +79,8 @@ struct ScenarioStep
     // Address range, 1-based and inclusive (levels, pap, expect)
     quint16 first = 1;
     quint16 last = MAX_DMX_ADDRESS;
-    int value = 0; // levels, priority, pap, expect (-1 in an expect: no source)
+    int value = 0; // levels, priority, pap, pause, terminateResume, sequence, expect (-1 in an expect: no source)
+    int sequenceFault = 0; // sequence: CStreamServer::SequenceFault
     bool terminate = true; // stop
     bool flag = false; // forceSync, preview, papSuspend, dmxSuspend
     quint16 syncAddress = 0; // sync, syncFault, syncSkip, syncMaster

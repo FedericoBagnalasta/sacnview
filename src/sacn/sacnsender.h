@@ -153,6 +153,15 @@ public slots:
     // Keep-alive rate of the 0xDD stream (Hz), 0 = default (E1.11 minimum refresh rate)
     void setPapRate(float hz);
     float papRate() const { return m_papRate; }
+    // Fault injection on the source (roadmap R5, docs/fault-injection.md), only while sending:
+    // R5.3 both streams stop for ms milliseconds without Stream_Terminated, then go on
+    void pause(int ms);
+    // R5.2 3 Stream_Terminated packets on 0x00, then the source goes on after gapMs with the same
+    // CID, levels and priorities. The 0xDD stream (if any) is paused meanwhile, without
+    // Stream_Terminated, and resumes about with the 0x00
+    void terminateAndResume(int gapMs);
+    // R5.5 one-shot sequence anomaly on the next 0x00 packet(s) (see CStreamServer::SequenceFault)
+    void injectSequenceFault(int fault, int value = 1);
     /**
      * @brief setUnicastAddress - sets the address to unicast data to
      * @param Address - a QHostAddress, default QHostAddress means multicast
@@ -420,6 +429,25 @@ public:
     bool isUniverseSuspended(uint handle);
     // Keep-alive rate (Hz) of a universe, i.e. its minimum send rate; the maximum is unchanged
     void setKeepAliveRate(uint handle, float hz);
+    // Fault injection (roadmap R5.3): suspended for ms milliseconds, then resumed by the TickLoop
+    // (a pending change goes out at once)
+    void suspendFor(uint handle, int ms);
+    // Fault injection (R5.2): 3 Stream_Terminated packets, then the universe goes on as before after
+    // gapMs (suspended in between, same buffer and sequence). DestroyUniverse() cancels the resume.
+    void terminateAndResume(uint handle, int gapMs);
+    // Fault injection (R5.5): one-shot anomaly on the next packet(s) of the universe. The sequence
+    // counter is shared by the 0x00 and 0xDD universes of a source (GetPSeq), so jumps, resets and
+    // old numbers also show in the other stream.
+    enum class SequenceFault
+    {
+        None,
+        Drop, // the next value packets are not sent (lost), their sequence numbers are used
+        Jump, // the next packet skips value sequence numbers
+        Duplicate, // the next packet is sent twice with the same sequence number
+        Old, // the next packet carries the expected sequence number minus value (1 = the last one sent)
+        Reset // the sequence restarts from 0, as after a restart of the source
+    };
+    void injectSequenceFault(uint handle, SequenceFault fault, int value = 1);
     // Sets the Force_Synchronization option bit (E1.31-2018 6.2.6) of the universe.
     // The bit is actually sent only while the universe is synchronized (see applyForceSync).
     void setForceSynchronization(uint handle, bool force);
@@ -525,6 +553,11 @@ private:
         quint16 sync_address; // E1.31 Synchronization Address, NOT_SYNCHRONIZED_VALUE if unsynchronized
         bool force_sync; // Requested Force_Synchronization option bit
         bool suspended; // Fault injection: nothing sent while set (setUniverseSuspended)
+        bool auto_resume; // suspendFor(): resumed when resume_timer expires
+        ttimer resume_timer;
+        int resume_after_terminate; // terminateAndResume(): gap in ms, -1 = none
+        SequenceFault seq_fault; // injectSequenceFault()
+        int seq_fault_value;
 
         //and the constructor
         universe()
@@ -540,6 +573,10 @@ private:
             , sync_address(NOT_SYNCHRONIZED_VALUE)
             , force_sync(false)
             , suspended(false)
+            , auto_resume(false)
+            , resume_after_terminate(-1)
+            , seq_fault(SequenceFault::None)
+            , seq_fault_value(0)
         {}
     };
 

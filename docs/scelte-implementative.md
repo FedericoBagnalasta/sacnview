@@ -166,6 +166,25 @@ Codice: `CStreamServer` e `sACNSentUniverse` (`src/sacn/sacnsender.*`), `src/ui/
 | K10 | Multi Universe: editor PAP modale per riga; valori iniziali = priorità della sorgente alla creazione della riga, come nella Transmit | A | `MultiUniverse::editPerAddressPriorities()` |
 | K11 | Ricevitore di riferimento: una sorgente che invia solo 0xDD non viene persa (lo 0xDD rinnova l'attesa delle priorità) e resta nel merge con gli ultimi livelli | E | `sACNListener::processDatagram()`, `checkSourceExpiration()` |
 
+## Fault injection sulle sorgenti (fase 3c)
+
+Codice: `CStreamServer` e `sACNSentUniverse` (`src/sacn/sacnsender.*`),
+`transmitwindow::setupSourceFaults()`, azioni degli scenari. Documento: [fault-injection.md](fault-injection.md).
+
+| # | Scelta | Origine | Dove si cambia |
+|---|---|---|---|
+| G1 | Pausa = sospensione a tempo dei due flussi nel `TickLoop` (come K1), con ripresa automatica controllata a inizio giro; durata 10 ms - 60 s | A | `CStreamServer::suspendFor()` |
+| G2 | Pausa e Terminate & Resume sostituiscono le sospensioni di Advanced PAP: alla fine ripartono entrambi i flussi | A | `sACNSentUniverse::pause()`, `terminateAndResume()` |
+| G3 | Terminate & Resume: 3 Stream_Terminated solo sullo 0x00 (come uno stop); lo 0xDD si ferma in silenzio per l'attesa più 100 ms e riparte circa 30 ms dopo lo 0x00. Stessi CID, livelli, priorità e contatore di sequenza | A | `sACNSentUniverse::terminateAndResume()` |
+| G4 | Attesa di Terminate & Resume 0-60 s, contata dopo il terzo Stream_Terminated; uno stop durante l'attesa la annulla | A | `CStreamServer::terminateAndResume()`, `DestroyUniverse()` |
+| G5 | Anomalie di sequenza una tantum, solo sullo 0x00; il contatore è condiviso con lo 0xDD, quindi salto, numero vecchio e ripartenza si vedono anche nello 0xDD successivo | A | `CStreamServer::injectSequenceFault()` |
+| G6 | "Old": numero atteso meno N (1 = l'ultimo inviato), senza avanzare il contatore; N fino a 255, così si prova anche fuori dalla finestra di scarto | A | `TickLoop` |
+| G7 | "Drop": i pacchetti non escono ma consumano il loro numero (perdita in rete, non salto) | A | `TickLoop` |
+| G8 | CID manuale: campo nel riquadro, applicato con il riavvio della sorgente già usato per il cambio di CID (con Stream_Terminated); negli scenari `cid` fisso, anche uguale in più sorgenti | A | `transmitwindow::setupSourceFaults()`, `ScenarioRunner` |
+| G9 | Priorità della sorgente oltre 200: nella UI la preferenza esistente; negli scenari 0-255 | A | `kMaxSourcePriority` |
+| G10 | Stop (timeout) e riquadro Source faults visibili solo in modalità test avanzata, come previsto dalla roadmap | A | `transmitwindow::setupSourceFaults()` |
+| G11 | Nessuna fault injection sulle sorgenti nella Multi Universe | A | — |
+
 ## Test
 
 | # | Scelta | Origine |
@@ -201,3 +220,4 @@ ordine di impatto stimato:
 | 2 dicembre 2026 | Fase 2: scelte degli scenari (P1-P12), tutte arbitrarie. Correzioni emerse dagli scenari: ricalcolo immediato al cambio di priorità della sorgente (S8) e Stream_Terminated immediato allo stop (T7) |
 | 2 dicembre 2026 | Fase 3a: scelte della fault injection sul sync (F1-F13), tutte arbitrarie; X2 aggiornata |
 | 2 dicembre 2026 | Fase 3b: scelte del completamento PAP (K1-K10 arbitrarie, K11 ereditata e aggiunta a "Da rivedere") |
+| 2 dicembre 2026 | Fase 3c: scelte della fault injection sulle sorgenti (G1-G11), tutte arbitrarie |

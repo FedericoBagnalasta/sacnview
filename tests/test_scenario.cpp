@@ -277,7 +277,8 @@ TEST(ScenarioFormat, RejectsInvalidScenarios)
     EXPECT_TRUE(parseError(withSteps(R"({ "t": 0, "do": "start", "source": "A" }, { "t": 5, "do": "fade", "source": "A" })")).contains(QStringLiteral("step 2: unknown action")));
     EXPECT_TRUE(parseError(withSteps(R"({ "t": 0, "do": "levels", "source": "A", "range": [5, 2], "value": 1 })")).contains(QStringLiteral("range")));
     EXPECT_TRUE(parseError(withSteps(R"({ "t": 0, "do": "levels", "source": "A", "value": 256 })")).contains(QStringLiteral("between 0 and 255")));
-    EXPECT_TRUE(parseError(withSteps(R"({ "t": 0, "do": "priority", "source": "A", "value": 201 })")).contains(QStringLiteral("between 0 and 200")));
+    // 201-255 accepted since phase 3c (roadmap R5.7)
+    EXPECT_TRUE(parseError(withSteps(R"({ "t": 0, "do": "priority", "source": "A", "value": 256 })")).contains(QStringLiteral("between 0 and 255")));
     EXPECT_TRUE(parseError(withSteps(R"({ "t": -1, "do": "start", "source": "A" })")).contains(QStringLiteral("\"t\"")));
     EXPECT_TRUE(parseError(withSteps(R"({ "t": 0 })")).contains(QStringLiteral("\"do\" or \"expect\"")));
     EXPECT_TRUE(parseError(withSteps(R"({ "t": 0, "expect": { "universe": 1, "value": 3, "source": "Z" } })")).contains(QStringLiteral("unknown source \"Z\"")));
@@ -515,6 +516,88 @@ TEST(ScenarioRun, PapSilentStopFallsBackToSourcePriority)
         { "t": 5100, "expect": { "universe": 4320, "range": [1, 4], "value": 50, "source": "B" } },
         { "t": 5200, "do": "papSuspend", "source": "A", "value": false },
         { "t": 5600, "expect": { "universe": 4320, "range": [1, 4], "value": 10, "source": "A" } }
+      ]
+    })"));
+    const RunOutcome o = run(scenario, 1);
+    ASSERT_TRUE(o.finished) << "timeout";
+    EXPECT_TRUE(o.allPassed);
+    printFailures(scenario, o);
+}
+
+// -------------------------------------------------------------------------------------------
+// Source fault injection (roadmap R5, docs/fault-injection.md)
+// -------------------------------------------------------------------------------------------
+
+TEST(ScenarioFormat, SourceFaultKeysAndActions)
+{
+    const Scenario s = parse(QStringLiteral(R"({
+      "sources": {
+        "A": { "universe": 1, "priority": 250, "cid": "{12345678-1234-1234-1234-123456789ABC}" },
+        "B": { "universe": 2, "cid": "12345678-1234-1234-1234-123456789abc" }
+      },
+      "steps": [
+        { "t": 0,   "do": "start", "source": ["A", "B"] },
+        { "t": 100, "do": "pause", "source": "A", "ms": 3000 },
+        { "t": 200, "do": "terminateResume", "source": "A", "gap": 500 },
+        { "t": 300, "do": "sequence", "source": "A", "fault": "old", "value": 5 },
+        { "t": 400, "do": "sequence", "source": "B", "fault": "reset" },
+        { "t": 500, "do": "priority", "source": "B", "value": 255 }
+      ]
+    })"));
+    ASSERT_EQ(2u, s.sources.size());
+    EXPECT_EQ(250, s.sources[0].priority);
+    EXPECT_EQ(QStringLiteral("12345678-1234-1234-1234-123456789abc"), s.sources[0].cid);
+    EXPECT_EQ(s.sources[0].cid, s.sources[1].cid) << "same CID, written in two ways";
+    ASSERT_EQ(6u, s.steps.size());
+    EXPECT_EQ(ScenarioStep::Type::Pause, s.steps[1].type);
+    EXPECT_EQ(3000, s.steps[1].value);
+    EXPECT_EQ(ScenarioStep::Type::TerminateResume, s.steps[2].type);
+    EXPECT_EQ(500, s.steps[2].value);
+    EXPECT_EQ(ScenarioStep::Type::Sequence, s.steps[3].type);
+    EXPECT_EQ(static_cast<int>(CStreamServer::SequenceFault::Old), s.steps[3].sequenceFault);
+    EXPECT_EQ(5, s.steps[3].value);
+    EXPECT_EQ(static_cast<int>(CStreamServer::SequenceFault::Reset), s.steps[4].sequenceFault);
+    EXPECT_EQ(1, s.steps[4].value);
+    EXPECT_EQ(255, s.steps[5].value);
+
+    Scenario again;
+    QString error;
+    ASSERT_TRUE(Scenario::fromJson(s.toJson(), again, error)) << error.toStdString();
+    EXPECT_EQ(s.toJson(), again.toJson());
+
+    const QString source = QStringLiteral(R"("sources": { "A": { "universe": 1 } })");
+    auto withSteps = [&](const QString & steps) { return QStringLiteral("{ %1, \"steps\": [ %2 ] }").arg(source, steps); };
+    EXPECT_TRUE(parseError(withSteps(R"({ "t": 0, "do": "pause", "source": "A" })")).contains(QStringLiteral("\"ms\" is missing")));
+    EXPECT_TRUE(parseError(withSteps(R"({ "t": 0, "do": "terminateResume", "source": "A", "gap": -1 })")).contains(QStringLiteral("gap")));
+    EXPECT_TRUE(parseError(withSteps(R"({ "t": 0, "do": "sequence", "source": "A", "fault": "late" })")).contains(QStringLiteral("drop, jump")));
+    EXPECT_TRUE(parseError(withSteps(R"({ "t": 0, "do": "sequence", "source": "A" })")).contains(QStringLiteral("drop, jump")));
+    EXPECT_TRUE(parseError(QStringLiteral(R"({ "sources": { "A": { "universe": 1, "cid": "not a cid" } } })")).contains(QStringLiteral("UUID")));
+    EXPECT_TRUE(parseError(QStringLiteral(R"({ "sources": { "A": { "universe": 1, "priority": 256 } } })")).contains(QStringLiteral("priority")));
+}
+
+// Acceptance criterion of R5: the winning source disappears. A pause longer than the timeout:
+// the other source wins after 2.5 s, and the paused one wins again once it is back (as a new
+// source, after the 0xDD wait of the receiver); Stream_Terminated then resume: the other source
+// wins at once, the first one again after the gap
+TEST(ScenarioRun, WinningSourcePausedAndTerminated)
+{
+    const Scenario scenario = parse(QStringLiteral(R"({
+      "sources": {
+        "A": { "universe": 4330, "priority": 120 },
+        "B": { "universe": 4330, "priority": 100 }
+      },
+      "steps": [
+        { "t": 0,     "do": "start", "source": ["A", "B"] },
+        { "t": 1800,  "do": "levels", "source": "A", "range": [1, 4], "value": 10 },
+        { "t": 1800,  "do": "levels", "source": "B", "range": [1, 4], "value": 50 },
+        { "t": 2100,  "expect": { "universe": 4330, "range": [1, 4], "value": 10, "source": "A" } },
+        { "t": 2200,  "do": "pause", "source": "A", "ms": 4000 },
+        { "t": 3000,  "expect": { "universe": 4330, "range": [1, 4], "value": 10, "source": "A" } },
+        { "t": 5300,  "expect": { "universe": 4330, "range": [1, 4], "value": 50, "source": "B" } },
+        { "t": 8200,  "expect": { "universe": 4330, "range": [1, 4], "value": 10, "source": "A" } },
+        { "t": 8300,  "do": "terminateResume", "source": "A", "gap": 2000 },
+        { "t": 8600,  "expect": { "universe": 4330, "range": [1, 4], "value": 50, "source": "B" } },
+        { "t": 12400, "expect": { "universe": 4330, "range": [1, 4], "value": 10, "source": "A" } }
       ]
     })"));
     const RunOutcome o = run(scenario, 1);
