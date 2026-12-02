@@ -13,6 +13,9 @@ prova (DUT).
   rifonde tutti gli indirizzi al merge successivo.
 - **Apply Universe Synchronization in reception**: spenta di default. Spenta, i pacchetti di
   sync sono solo riconosciuti e contati, come prima.
+- **Show Blind/Visualizer sources (never merged)** (prima "Display Blind/Visualizer Data", attiva
+  di default): mostra le sorgenti con il bit Preview, che non entrano mai nel merge; spenta, i loro
+  pacchetti vengono scartati all'ingresso.
 
 **Universe View**
 - Colonna **Sync** delle sorgenti: indirizzo di sync, `Force` se il bit Force_Synchronization è
@@ -55,15 +58,24 @@ Il merge resta in due passaggi, indirizzo per indirizzo:
 - A **ogni passaggio da sincronizzata a non sincronizzata** i livelli non ancora applicati vengono
   scartati.
 
+### Comparsa e perdita delle sorgenti
+
+Decise il 2 dicembre 2026, come nel ricevitore in prova.
+
+- **Niente "hold last look"**: una sorgente esce dal merge al timeout di 2,5 s senza dati, oppure
+  subito quando arriva Stream_Terminated (upstream la teneva ancora 1 s). Viene cancellata dalla
+  lista quando sono scaduti i dati e, se li inviava, gli 0xDD.
+- **I dati Preview non entrano mai nel merge.** La sorgente resta visibile nella lista se è attiva
+  "Show Blind/Visualizer sources (never merged)" nelle Preferenze; una sorgente che esce da
+  Preview è nuova per l'LTP.
+- Un cambio di priorità provoca il ricalcolo dell'uscita ma non entra nell'ordine LTP, che
+  considera solo i cambi dei dati.
+
 ## Scelte e interpretazioni
 
 Tutte le scelte, con l'origine (decisa, confermata, arbitraria, ereditata dall'upstream) e il punto
-del codice dove cambiarle, sono in [scelte-implementative.md](scelte-implementative.md). Confermate
-dal proprietario il 2 dicembre 2026: il timeout con Force_Synchronization 0 è quello dei dati
-della sorgente, che la cancella; un cambio LTP è una differenza di valore tra un pacchetto della
-sorgente e il precedente; una sorgente che torna dopo la perdita è nuova. Restano da confermare le
-scelte arbitrarie elencate in fondo a quel documento (per esempio: un cambio di priorità provoca il
-ricalcolo ma non è un cambio LTP).
+del codice dove cambiarle, sono in [scelte-implementative.md](scelte-implementative.md). Restano
+da confermare le scelte arbitrarie elencate in fondo a quel documento.
 
 ## Come funziona
 
@@ -109,7 +121,7 @@ ricezione reale. Il risultato si legge con `mergedLevelsOnly()` e `mergedLevel()
 | `ReceiverMerge.LtpNewSourceIsLatest` | una nuova sorgente vince su tutti gli indirizzi che invia |
 | `ReceiverMerge.LtpHigherPriorityStillWins` | la priorità prevale sull'LTP |
 | `ReceiverMerge.LtpPerAddress` | LTP valutato indirizzo per indirizzo |
-| `ReceiverMerge.LtpWinnerLostFallsBackToLatestChangeAtHighestPriority` | persa la sorgente vincente, vince il cambio più recente tra quelle alla priorità più alta, non una sorgente a priorità minore con un cambio più recente |
+| `ReceiverMerge.LtpWinnerLostFallsBackToLatestChangeAtHighestPriority` | persa la sorgente vincente (Stream_Terminated, uscita immediata), vince il cambio più recente tra quelle alla priorità più alta, non una sorgente a priorità minore con un cambio più recente |
 | `ReceiverMerge.ModeChangeRemerges` | il cambio di modalità rifonde tutti gli indirizzi |
 | `ReceiverMerge.MergeResultCsv` | formato del CSV esportato |
 | `ReceiverSync.NotSynchronizedBeforeFirstSyncPacket` | prima del sync i livelli si applicano all'arrivo |
@@ -122,6 +134,10 @@ ricezione reale. Il risultato si legge con `mergedLevelsOnly()` e `mergedLevel()
 | `ReceiverSync.SyncAddressChange` | nuovo indirizzo di sync: non sincronizzata fino al sync del nuovo indirizzo |
 | `ReceiverSync.PreferenceOffIgnoresSync` | opzione spenta: comportamento di prima |
 | `ReceiverSync.LtpUsesArrivalOrderOfHeldPackets` | LTP con sync: decide l'ordine di arrivo dei pacchetti trattenuti |
+| `ReceiverMerge.PreviewDataNotMerged` | dati Preview visibili ma mai nel merge; la sorgente entra uscendo da Preview ed esce tornandoci |
+| `ReceiverMerge.LtpSourceLeavingPreviewIsNew` | LTP: una sorgente che esce da Preview è il cambio più recente |
+| `ReceiverMerge.TerminatedSourceLeavesAtOnce` | Stream_Terminated: la sorgente esce dal merge subito |
+| `ReceiverMerge.SourceLostAtDataLossTimeout` | sorgente ancora valida a 2 s, persa e fuori dal merge a 2,7 s |
 
 ## Limiti
 
@@ -134,4 +150,6 @@ ricezione reale. Il risultato si legge con `mergedLevelsOnly()` e `mergedLevel()
 - Con il sync su un universo diverso, l'ordine tra dati e sync arrivati su socket diversi è
   ricostruito leggendo i socket dei dati prima di applicare: dati che arrivano dopo il sync (per
   esempio inoltrati in unicast da un altro listener) vengono applicati al sync successivo.
+- Una sorgente che passa a Preview esce dal merge subito, non al timeout come in un ricevitore che
+  ignora i Preview (vedi S5a in [scelte-implementative.md](scelte-implementative.md)).
 - La logica è verificata dai test in CI, non ancora con un ricevitore reale.

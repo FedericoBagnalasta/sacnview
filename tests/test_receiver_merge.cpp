@@ -63,6 +63,7 @@ namespace
 
         quint16 syncAddress = NOT_SYNCHRONIZED_VALUE;
         bool forceSync = false;
+        bool preview = false;
 
         void send(const Levels & levels) { sendPacket(STARTCODE_DMX, levels, 0); }
         void terminate() { sendPacket(STARTCODE_DMX, m_last, STREAM_TERMINATED_OPTION); }
@@ -84,7 +85,7 @@ namespace
             QByteArray buf(STREAM_HEADER_SIZE + MAX_DMX_ADDRESS, '\0');
             auto * p = reinterpret_cast<quint8 *>(buf.data());
             const quint16 sync = syncAddress;
-            const quint8 options = extraOptions
+            const quint8 options = extraOptions | (preview ? PREVIEW_DATA_OPTION : 0)
                 | ((forceSync && sync != NOT_SYNCHRONIZED_VALUE) ? FORCE_SYCHRONIZATION_OPTION : 0);
             InitStreamHeader(p, m_cid, m_name, m_priority, sync, options, startCode, m_listener.universe(), MAX_DMX_ADDRESS);
             p[SEQ_NUM_ADDR] = ++m_sequence;
@@ -155,6 +156,7 @@ protected:
         Preferences::Instance().SetRxApplySync(false);
         Preferences::Instance().SetETCDD(true);
         Preferences::Instance().SetMergeIllegalPriorities(false);
+        Preferences::Instance().SetBlindVisualizer(true); // preview sources shown, never merged
         m_listener = std::make_unique<sACNListener>(s_nextUniverse++);
     }
 
@@ -191,6 +193,7 @@ protected:
     }
 
     void checkSyncLoss() { QMetaObject::invokeMethod(m_listener.get(), "checkSyncLoss", Qt::DirectConnection); }
+    void checkSourceExpiration() { QMetaObject::invokeMethod(m_listener.get(), "checkSourceExpiration", Qt::DirectConnection); }
 
     std::unique_ptr<sACNListener> m_listener;
     static inline quint16 s_nextUniverse = 4101;
@@ -307,9 +310,7 @@ TEST_F(ReceiverMerge, LtpWinnerLostFallsBackToLatestChangeAtHighestPriority)
     c.setLevel(1, 22); // latest change overall, lower priority
     EXPECT_EQ(44, level(1));
 
-    a.terminate(); // hold last look: A expires after 1 s
-    wait(1200);
-    fullMerge();
+    a.terminate(); // no hold last look: A leaves the merge at once
     EXPECT_EQ(33, level(1)) << "expected B: latest change among the priority-100 sources";
     EXPECT_EQ(QStringLiteral("B"), winner(1));
     EXPECT_EQ(30, level(2)) << "address 2: B is newer than D";
@@ -555,4 +556,88 @@ TEST_F(ReceiverSync, LtpUsesArrivalOrderOfHeldPackets)
     b.setLevel(1, 51); // arrives last
     sync.sync();
     EXPECT_EQ(51, level(1));
+}
+
+// -------------------------------------------------------------------------------------------
+// Sources: preview data and source loss (docs/scelte-implementative.md, S1, S2, S5)
+// -------------------------------------------------------------------------------------------
+
+// Preview data is shown in the source list but never merged
+TEST_F(ReceiverMerge, PreviewDataNotMerged)
+{
+    TestSource a(listener(), "A", 100), b(listener(), "B", 100);
+    b.preview = true;
+    a.send(flat(10));
+    b.send(flat(200));
+    EXPECT_EQ(10, level(1));
+    EXPECT_EQ(QStringLiteral("A"), winner(1));
+    ASSERT_NE(nullptr, source(b));
+    EXPECT_TRUE(source(b)->isPreview);
+    EXPECT_TRUE(listener().mergedLevel(0).otherSources.isEmpty()) << "preview source listed in the merge";
+
+    b.preview = false; // live output from now on
+    b.keepAlive();
+    EXPECT_EQ(200, level(1));
+    EXPECT_EQ(QStringLiteral("B"), winner(1));
+
+    b.preview = true; // back to preview: out of the merge at once
+    b.keepAlive();
+    EXPECT_EQ(10, level(1));
+}
+
+// LTP: a source leaving preview is a new source, so its levels are the latest change
+TEST_F(ReceiverMerge, LtpSourceLeavingPreviewIsNew)
+{
+    Preferences::Instance().SetRxMergeMode(Preferences::RxMergeMode::LTP);
+    TestSource a(listener(), "A", 100), b(listener(), "B", 100);
+    b.preview = true;
+    b.send(flat(5));
+    a.send(flat(10));
+    a.setLevel(1, 11);
+    EXPECT_EQ(11, level(1));
+
+    b.preview = false;
+    b.keepAlive(); // same levels as in preview: still the latest change
+    EXPECT_EQ(5, level(1));
+    EXPECT_EQ(5, level(512));
+    EXPECT_EQ(QStringLiteral("B"), winner(1));
+}
+
+// No hold last look: a terminated source leaves the merge with its Stream_Terminated packet
+TEST_F(ReceiverMerge, TerminatedSourceLeavesAtOnce)
+{
+    TestSource a(listener(), "A", 100), b(listener(), "B", 100);
+    a.send(flat(10));
+    b.send(flat(50));
+    EXPECT_EQ(50, level(1));
+
+    b.terminate();
+    EXPECT_EQ(10, level(1));
+    EXPECT_EQ(QStringLiteral("A"), winner(1));
+}
+
+// No hold last look: a source that stops sending is lost at the data loss timeout (2.5 s)
+TEST_F(ReceiverMerge, SourceLostAtDataLossTimeout)
+{
+    TestSource a(listener(), "A", 100), b(listener(), "B", 100);
+    a.send(flat(10));
+    b.send(flat(50));
+
+    for (int i = 0; i < 4; ++i) // 2 s: B still valid
+    {
+        wait(500);
+        a.keepAlive();
+    }
+    checkSourceExpiration();
+    fullMerge();
+    EXPECT_EQ(50, level(1)) << "B lost before the data loss timeout";
+    EXPECT_TRUE(source(b)->src_valid);
+
+    wait(700); // 2.7 s
+    a.keepAlive();
+    checkSourceExpiration();
+    fullMerge();
+    EXPECT_FALSE(source(b)->src_valid) << "B not lost at the data loss timeout";
+    EXPECT_EQ(10, level(1));
+    EXPECT_EQ(QStringLiteral("A"), winner(1));
 }

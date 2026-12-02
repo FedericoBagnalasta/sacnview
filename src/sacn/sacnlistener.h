@@ -199,8 +199,10 @@ private:
     sACNMergedSourceList m_merged_levels;
     QMutex m_merged_levelsMutex;
     const int m_universe = 0;
-    // The per-source hold last look time
-    int m_ssHLL = 1000;
+    // The per-source hold last look time (upstream: 1000 ms). 0 in this fork, as the receivers
+    // under test: a source leaves the merge at the data loss timeout (2.5 s) or at once on
+    // Stream_Terminated (docs/scelte-implementative.md, S1-S2)
+    int m_ssHLL = 0;
     // Are we in the initial sampling state
     bool m_isSampling = true;
     QTimer * m_initalSampleTimer = nullptr;

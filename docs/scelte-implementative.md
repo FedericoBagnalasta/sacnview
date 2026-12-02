@@ -1,6 +1,6 @@
 # Scelte implementative — ricevitore di riferimento e fase 1
 
-Registro delle scelte fatte nella fase 1 (commit `5c6c9ac`), da usare per controlli e modifiche
+Registro delle scelte fatte nella fase 1 (commit `5c6c9ac`) e delle modifiche successive, da usare per controlli e modifiche
 future. Per ogni scelta: cosa fa il codice, da dove viene e dove cambiarla.
 
 **Origine della scelta**
@@ -32,29 +32,32 @@ Codice: `sACNListener::performMerge()` e `sACNSource::storeReceivedLevels()`
 | M8 | **"Più recente" = ordine di arrivo dei pacchetti**, un contatore per listener (`m_arrivalCounter`), non un orario. Due sorgenti non possono avere lo stesso valore | A | `processDatagram()`, `ltp_stamp` |
 | M9 | Parità di ordine (non può capitare): vince il livello più alto | A | `performMerge()` |
 | M10 | Un indirizzo che la sorgente prima non inviava (lo Slot Count cresce) conta come cambio per quell'indirizzo | A | `storeReceivedLevels()` |
-| M11 | **Un cambio di priorità provoca il ricalcolo dell'uscita, ma non è un cambio LTP**: non mette la sorgente in cima all'LTP. Vale per la priorità della sorgente e per quella per indirizzo (0xDD), anche da 0 a un valore valido. Esempio sotto | A | `storeReceivedPriorities()` non aggiorna `ltp_stamp` |
+| M11 | **Un cambio di priorità provoca il ricalcolo dell'uscita, ma non è un cambio LTP**: l'ordine LTP considera solo i cambi dei dati. Vale per la priorità della sorgente e per quella per indirizzo (0xDD), anche da 0 a un valore valido. Esempio sotto | C | `storeReceivedPriorities()` non aggiorna `ltp_stamp` |
 | M12 | Modalità unica per tutti gli universi, nelle Preferenze (`Rx/MergeMode`), default HTP | A | `Preferences::RxMergeMode` |
 | M13 | Cambiare modalità rifonde tutti gli indirizzi al merge successivo | A | `m_lastMergeMode` in `performMerge()` |
 
 **Esempio per M11.** A e B sono a priorità 100 e B ha cambiato un valore per ultimo: vince B. A
 passa a priorità 120 e vince per priorità; poi torna a 100 senza cambiare valori. Con la scelta
-attuale torna a vincere B, che ha il cambio di valore più recente. Con la scelta opposta (cambio
+attuale, confermata, torna a vincere B, che ha il cambio di valore più recente. Con la scelta opposta (cambio
 di priorità = cambio LTP) vincerebbe A. Il ricalcolo dell'uscita avviene in entrambi i casi.
 
-## Sorgenti: comparsa, perdita, priorità (ereditato)
+## Sorgenti: comparsa, perdita, priorità
 
-Comportamento del listener upstream, non toccato dalla fase 1. Conta per il confronto con il
-ricevitore in prova, perché decide **quando** una sorgente entra o esce dal merge.
+Decide **quando** una sorgente entra o esce dal merge. In gran parte è il comportamento del listener
+upstream; hold last look e Preview sono stati cambiati il 2 dicembre 2026 su indicazione del
+proprietario, per allinearli al ricevitore in prova.
 
 | # | Scelta | Origine | Dove si cambia |
 |---|---|---|---|
-| S1 | **Perdita della sorgente dopo 3,5 s** senza pacchetti 0x00: timeout di 2,5 s più 1 s di "hold last look" (`m_ssHLL`). Il ricevitore in prova cancella la sorgente a 2,5 s | E | `m_ssHLL` (`sacnlistener.h`) |
-| S2 | Dopo Stream_Terminated la sorgente resta nel merge ancora per 1 s (hold last look) | E | rami `STREAM_TERMINATED_OPTION` in `processDatagram()` |
+| S1 | **Perdita della sorgente al timeout di 2,5 s** senza pacchetti 0x00 (`E131_NETWORK_DATA_LOSS_TIMEOUT`), senza "hold last look": esce dal merge appena scade. La cancellazione dalla lista (`sourceLost`) richiede che siano scaduti anche gli 0xDD, se li inviava. Upstream la sorgente restava per altri 1000 ms (`m_ssHLL`); ora `m_ssHLL = 0` | D | `m_ssHLL` (`sacnlistener.h`) |
+| S2 | **Dopo Stream_Terminated la sorgente esce dal merge subito**, con un merge completo eseguito all'arrivo del pacchetto (upstream: resta 1 s). Esce dalla lista al controllo di scadenza successivo (entro 500 ms) | D | rami `STREAM_TERMINATED_OPTION` in `processDatagram()` |
 | S3 | Una sorgente nuova, dopo i primi 1,5 s di ascolto, viene usata solo quando arriva uno 0xDD oppure dopo 1,5 s di attesa (`WAIT_PRIORITY`, regola di ETC per il PAP). Nei primi 1,5 s (`SAMPLE_TIME`) è usata subito | E | `WAIT_PRIORITY`, `SAMPLE_TIME` |
-| S4 | Lo 0xDD che smette (con i dati che continuano) non cancella la sorgente: si torna alla sua priorità dopo 3,5 s | E | `checkSourceExpiration()` |
-| S5 | **I pacchetti Preview entrano nel merge** se è attiva "Display Blind/Visualizer Data", che di default è attiva. Un ricevitore di palco di solito li ignora | E | `GetBlindVisualizer()` in `processDatagram()` |
+| S4 | Lo 0xDD che smette (con i dati che continuano) non cancella la sorgente: si torna alla sua priorità dopo 2,5 s (upstream 3,5 s, per l'hold last look) | E | `checkSourceExpiration()` |
+| S5 | **I dati Preview non entrano mai nel merge**, come nel ricevitore in prova che li ignora. La sorgente resta visibile nella lista se è attiva "Show Blind/Visualizer sources (never merged)" (prima "Display Blind/Visualizer Data", default attiva); spenta, i pacchetti Preview vengono scartati all'ingresso come prima | D | `isPreview` in `performMerge()`, `GetBlindVisualizer()` in `processDatagram()` |
+| S5a | Una sorgente che passa a Preview esce dal merge subito, al primo pacchetto Preview. Un ricevitore che li ignora la vedrebbe sparire solo al timeout (2,5 s), mantenendo nel frattempo gli ultimi livelli | A | `performMerge()` |
+| S5b | Una sorgente che esce da Preview è una nuova sorgente per l'LTP (cambio più recente su tutti gli indirizzi), come la vedrebbe un ricevitore che ignora i Preview. Non riparte l'attesa dello 0xDD (S3) | A | `ltp_new` in `processDatagram()` |
 | S6 | Le sorgenti con priorità oltre 200 sono escluse, salvo "Merge out-of-range Priorities" | E | `GetMergeIllegalPriorities()` |
-| S7 | Merge a ogni pacchetto e ogni 500 ms (`BACKGROUND_MERGE`): una sorgente scaduta esce dal merge al più tardi entro 500 ms | E | `BACKGROUND_MERGE` |
+| S7 | Merge a ogni pacchetto e ogni 500 ms (`BACKGROUND_MERGE`): una sorgente scaduta per timeout esce dal merge al più tardi entro 500 ms. Il controllo di scadenza ora precede il merge nello stesso ciclo | E (ordine: A) | `timerEvent()` |
 
 ## Universe Synchronization in ricezione
 
@@ -115,13 +118,17 @@ Codice: `sACNListener::processDatagram()`, `synchronize()`, `checkSyncLoss()`,
 Scelte arbitrarie o ereditate che possono far differire sACNView dal ricevitore in prova, in
 ordine di impatto stimato:
 
-1. **S1 — perdita della sorgente a 3,5 s invece di 2,5 s** (hold last look di 1 s). Cambia
-   l'istante in cui, persa la sorgente vincente, l'uscita passa a un'altra sorgente.
-2. **S5 — Preview nel merge** con l'opzione di default.
-3. **M11 — cambio di priorità non conta come cambio LTP** (vedi l'esempio).
-4. **Y14 — LTP con due pacchetti tra due sync**: confronto con i livelli applicati invece che con
+1. **Y14 — LTP con due pacchetti tra due sync**: confronto con i livelli applicati invece che con
    il pacchetto precedente.
-5. **S3 — attesa di 1,5 s dello 0xDD** per le sorgenti nuove: ritarda il momento in cui una nuova
-   sorgente diventa "la più recente".
-6. **Y7, Y8 — sync perso a 2,5 s e sync da qualunque CID.**
-7. **M12, Y16 — un'unica impostazione per tutti gli universi.**
+2. **S3 — attesa di 1,5 s dello 0xDD** per le sorgenti nuove: ritarda il momento in cui una nuova
+   sorgente entra nel merge e diventa "la più recente".
+3. **S5a — sorgente che passa a Preview**: esce subito invece che al timeout.
+4. **Y7, Y8 — sync perso a 2,5 s e sync da qualunque CID.**
+5. **M12, Y16 — un'unica impostazione per tutti gli universi.**
+
+## Modifiche al registro
+
+| Data | Modifica |
+|---|---|
+| 2 dicembre 2026 | Prima versione (fase 1, commit `5c6c9ac`) |
+| 2 dicembre 2026 | Confermata M11 (il cambio di priorità non entra nell'ordine LTP). Tolto l'hold last look (S1, S2, S4): la sorgente esce dal merge al timeout di 2,5 s o subito con Stream_Terminated. Dati Preview mai nel merge (S5, con S5a e S5b arbitrarie) |

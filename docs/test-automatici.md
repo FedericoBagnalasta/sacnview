@@ -54,7 +54,8 @@
 | `StopWithoutTerminateIsSilent` | Fase 1, stop senza Stream_Terminated: dopo lo stop nessun pacchetto 0x00 né 0xDD, nessuno con Stream_Terminated ([fault-injection.md](fault-injection.md)) |
 | `PreviewChangesWhileSending` | Fase 1: il bit Preview_Data cambia subito su 0x00 e 0xDD durante la trasmissione, senza riavvio |
 
-**Test del ricevitore** (fase 1, `tests/test_receiver_merge.cpp`): 18 test del merge HTP/LTP, del
+**Test del ricevitore** (fase 1, `tests/test_receiver_merge.cpp`): 22 test del merge HTP/LTP, della
+comparsa e perdita delle sorgenti (Preview, Stream_Terminated, timeout), del
 sync applicato in ricezione e dell'esportazione CSV. Non usano la rete: il listener non viene
 avviato e riceve datagrammi costruiti nel test tramite `processDatagram()`. Elenco e dettagli in
 [ricevitore-di-riferimento.md](ricevitore-di-riferimento.md).
@@ -72,7 +73,7 @@ fallivano proprio per questo, su un solo pacchetto.
 ## Esito
 
 Tutti i test passano in CI (GitHub Actions, `windows-2022`, Qt 6.8.3, MSVC 2022, Debug): 14 test
-di pacchetti, 18 del ricevitore e gli 8 dell'upstream. Lo step dei test dura circa 86 s (65 s prima
+di pacchetti, 22 del ricevitore e gli 8 dell'upstream. Lo step dei test dura circa 86 s (65 s prima
 della fase 1).
 
 ## Osservazioni sul codice emerse dai test

@@ -164,8 +164,9 @@ void sACNListener::timerEvent(QTimerEvent * ev)
         return;
     }
 
-    performMerge();
+    // Expiration first: a source lost now leaves the merge in this same tick
     checkSourceExpiration();
+    performMerge();
     checkSyncLoss();
 }
 
@@ -447,6 +448,13 @@ void sACNListener::processDatagram(
                 ps->priority_wait.SetInterval(
                     std::chrono::milliseconds(m_ssHLL)); //We factor in the hold last look time here, rather than 0
 
+            // Without hold last look the source leaves the merge now, not at the next background merge
+            if (m_ssHLL == 0)
+            {
+                m_mergeAll = true;
+                performMerge();
+            }
+
             validpacket = false;
         }
         else
@@ -650,6 +658,10 @@ void sACNListener::processDatagram(
             {
                 ps->isPreview = preview;
                 ps->source_params_change = true;
+                // Preview sources are shown but never merged (as the receivers under test, which
+                // ignore preview data): a source leaving preview is a new source for the merge
+                if (!preview) ps->ltp_new = true;
+                m_mergeAll = true;
             }
             if (ps->priority != priority)
             {
@@ -964,6 +976,9 @@ void sACNListener::performMerge()
 
         // Don't merge sources with bad universe priorities
         if (discardOutOfRange && ps->HasInvalidPriority()) continue;
+
+        // Don't merge preview data (docs/scelte-implementative.md, S5)
+        if (ps->isPreview) continue;
 
         if (ps->src_valid && !ps->active.Expired() && !ps->doing_per_channel)
         {

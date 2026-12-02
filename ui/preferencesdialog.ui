@@ -482,10 +482,10 @@
            </size>
           </property>
           <property name="toolTip">
-           <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Display DMX Data with the preview flag set, indented for use with visulizers only and not live 'stage' ouput&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
+           <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Show the sources sending DMX Data with the preview flag set, intended for use with visualizers only and not live 'stage' output. Preview data is never merged.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
           </property>
           <property name="text">
-           <string>Display Blind/Visualizer Data</string>
+           <string>Show Blind/Visualizer sources (never merged)</string>
           </property>
          </widget>
         </item>

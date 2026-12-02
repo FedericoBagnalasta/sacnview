@@ -130,6 +130,7 @@ con il DUT.
 | R1.1 Sync applicato in ricezione, bit Force_Synchronization letto, opzione nelle Preferenze (spenta di default), stato del sync nella colonna Sync delle sorgenti | fatto |
 | R1.2 Merge HTP / LTP selezionabile nelle Preferenze | fatto (per tutti gli universi, non per singolo universo) |
 | R1.3 Esportazione CSV del risultato del merge (Universe View, "Export Merge Result...") | fatto |
+| Sorgenti come nel ricevitore in prova: niente hold last look (perdita al timeout di 2,5 s, uscita immediata con Stream_Terminated), dati Preview mai nel merge | fatto ([scelte-implementative.md](scelte-implementative.md)) |
 | Universe View: motivo della vittoria per indirizzo (priorità, livello, ultimo cambio) | da fare |
 | Verifica con la sospensione del sync del trasmettitore | dopo R3.2; oggi coperta dai test con pacchetti costruiti nel test |
 
@@ -328,6 +329,5 @@ R1). Restano:
 4. **Upstream**: R1 e R5.1 potrebbero interessare anche `docsteer/sacnview`; tenerle separate in
    commit puliti se si vuole proporle come pull request.
 5. **Scelte arbitrarie del ricevitore di riferimento**: elenco in
-   [scelte-implementative.md](scelte-implementative.md), sezione "Da rivedere" (per esempio: perdita
-   della sorgente a 3,5 s invece di 2,5 s, Preview nel merge, cambio di priorità che non conta come
-   cambio LTP).
+   [scelte-implementative.md](scelte-implementative.md), sezione "Da rivedere" (per esempio: LTP con
+   due pacchetti tra due sync, attesa di 1,5 s dello 0xDD per le sorgenti nuove).
