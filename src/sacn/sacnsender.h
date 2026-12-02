@@ -121,9 +121,17 @@ public slots:
     void startSending(bool preview = false);
     /**
      * @brief stopSending - stops sending for the selected universe
+     * @param terminate - true: 3 packets with Stream_Terminated, as E1.31 requires.
+     * false: the streams stop silently and receivers detect the loss after their
+     * data loss timeout (fault injection, roadmap R5.1).
      */
-    void stopSending();
+    void stopSending(bool terminate = true);
     bool isSending() const { return m_isSending; }
+    /**
+     * @brief setPreview - Preview_Data option bit, also while sending (0x00 and 0xDD packets)
+     */
+    void setPreview(bool preview);
+    bool isPreview() const { return m_preview; }
     /**
      * @brief setUnicastAddress - sets the address to unicast data to
      * @param Address - a QHostAddress, default QHostAddress means multicast

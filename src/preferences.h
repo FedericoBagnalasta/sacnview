@@ -172,6 +172,19 @@ public:
     void SetMergeIllegalPriorities(bool b) { m_rxbadpriority = b; }
     bool GetMergeIllegalPriorities() const { return m_rxbadpriority; }
 
+    // Receive merge between sources at the same (highest) priority, per address
+    enum class RxMergeMode : int
+    {
+        HTP = 0, // highest level
+        LTP = 1 // the source that changed the level most recently
+    };
+    void SetRxMergeMode(RxMergeMode mode) { m_rxMergeMode = mode; }
+    RxMergeMode GetRxMergeMode() const { return m_rxMergeMode; }
+
+    // Apply E1.31 Universe Synchronization in reception (hold levels until the sync packet)
+    void SetRxApplySync(bool b) { m_rxApplySync = b; }
+    bool GetRxApplySync() const { return m_rxApplySync; }
+
     void SetLocale(const QLocale & locale) { m_locale = locale; }
     const QLocale & GetLocale() const { return m_locale; }
 
@@ -279,6 +292,8 @@ private:
     bool m_txrateoverride = false;
     bool m_txbadpriority = false;
     bool m_rxbadpriority = false;
+    RxMergeMode m_rxMergeMode = RxMergeMode::HTP;
+    bool m_rxApplySync = false;
 
     bool m_pathwaySecureRx = true;
     bool m_pathwaySecureRxDataOnly = false;

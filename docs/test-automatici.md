@@ -1,4 +1,4 @@
-# Test automatici e CI (roadmap R0)
+# Test automatici e CI (roadmap R0, ampliati nella fase 1)
 
 ## Cosa è stato aggiunto
 
@@ -51,9 +51,16 @@
 | `StopPerAddressTerminatesBothStreams` | Stop in Per-Address: 3 Stream_Terminated su 0x00 e su 0xDD, poi più nulla |
 | `StopDuringHandoverDoesNotAffectNextSource` | Stop durante l'handover e nuova sorgente: il timer dell'handover non tocca la nuova sorgente |
 | `StopSendingTwiceDoesNotTerminateOtherSource` | Regressione: `stopSending()` su una sorgente già ferma non manda Stream_Terminated sulla sorgente che ha riusato il suo handle |
+| `StopWithoutTerminateIsSilent` | Fase 1, stop senza Stream_Terminated: dopo lo stop nessun pacchetto 0x00 né 0xDD, nessuno con Stream_Terminated ([fault-injection.md](fault-injection.md)) |
+| `PreviewChangesWhileSending` | Fase 1: il bit Preview_Data cambia subito su 0x00 e 0xDD durante la trasmissione, senza riavvio |
+
+**Test del ricevitore** (fase 1, `tests/test_receiver_merge.cpp`): 18 test del merge HTP/LTP, del
+sync applicato in ricezione e dell'esportazione CSV. Non usano la rete: il listener non viene
+avviato e riceve datagrammi costruiti nel test tramite `processDatagram()`. Elenco e dettagli in
+[ricevitore-di-riferimento.md](ricevitore-di-riferimento.md).
 
 Le tolleranze sui tempi sono ampie (centinaia di ms) perché i runner della CI hanno tempi
-irregolari. La suite dura circa un minuto.
+irregolari. I test di pacchetti durano circa un minuto.
 
 **Pacchetti a cavallo di un cambio.** Un pacchetto inviato un istante prima di un cambio (per
 esempio il keep-alive dello 0xDD) può essere letto un istante dopo. Per i primi
@@ -64,8 +71,9 @@ fallivano proprio per questo, su un solo pacchetto.
 
 ## Esito
 
-Tutti i test passano in CI (GitHub Actions, `windows-2022`, Qt 6.8.3, MSVC 2022, Debug): 12 test
-di pacchetti più gli 8 dell'upstream, in circa 65 s.
+Tutti i test passano in CI (GitHub Actions, `windows-2022`, Qt 6.8.3, MSVC 2022, Debug): 14 test
+di pacchetti, 18 del ricevitore e gli 8 dell'upstream. Lo step dei test dura circa 86 s (65 s prima
+della fase 1).
 
 ## Osservazioni sul codice emerse dai test
 

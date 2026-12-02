@@ -41,19 +41,24 @@ Stima indicativa: **S** = piccola modifica locale, **M** = più file con nuova i
 
 ### Quick win
 
-Voci piccole e indipendenti che si possono fare subito, anche prima di R1/R2:
+Voci piccole e indipendenti, da fare anche prima di R1/R2. Stato dopo la fase 1:
 
-- **Stop senza Stream_Terminated** (R5.1): `RemoveUniverse()` esiste già.
-- **Preview modificabile durante la trasmissione** (R5.4): `OptionsPreviewData()` esiste già.
-- **Force Sync nella Multi Universe** (R4.1).
-- **Sync master autonomo** (R3.1): già predisposto in `sACNSynchronizationTX`.
-- **Lettura del bit Force_Synchronization in ricezione** (parte di R1.1): oggi il listener
-  non lo legge (`FORCE_SYCHRONIZATION_OPTION` non è usato in `sacnlistener.cpp`).
+- **Stop senza Stream_Terminated** (R5.1): fatto, pulsante "Stop (timeout)" nella Transmit
+  ([fault-injection.md](fault-injection.md)).
+- **Preview modificabile durante la trasmissione** (R5.4): fatto
+  ([fault-injection.md](fault-injection.md)).
+- **Force Sync nella Multi Universe** (R4.1, solo la colonna Force Sync): fatto
+  ([universe-synchronization.md](universe-synchronization.md)).
+- **Lettura del bit Force_Synchronization in ricezione** (parte di R1.1): fatto
+  ([ricevitore-di-riferimento.md](ricevitore-di-riferimento.md)).
+- **Sync master autonomo** (R3.1): spostato nella fase 3. Da solo non serve: il motore di
+  trasmissione invia già il sync per ogni indirizzo usato dalle sorgenti, e un master separato
+  diventa utile solo insieme alla sospensione del sync (R3.2).
 
 ### Fasi consigliate
 
-1. **Fase 0** — R0.
-2. **Fase 1** — Quick win + R1 (ricevitore di riferimento).
+1. **Fase 0** — R0 (completata).
+2. **Fase 1** — Quick win + R1 (ricevitore di riferimento) (completata, salvo R3.1).
 3. **Fase 2** — R2 (sequencer), usando R1 per verificare gli scenari su loopback.
 4. **Fase 3** — R3, R4, R5 (le azioni di fault injection diventano anche azioni dello scenario).
 5. **Fase 4** — R6, R7.
@@ -100,87 +105,33 @@ tolleranze ampie, perché i runner CI hanno tempi irregolari.
 
 ## R1 — Ricevitore di riferimento
 
+**Stato: implementata nella fase 1** (vedi [ricevitore-di-riferimento.md](ricevitore-di-riferimento.md)).
+
 **Obiettivo.** Far calcolare a sACNView, in ricezione, il risultato che un ricevitore conforme
 *dovrebbe* produrre con la modalità di merge e la gestione del sync scelte, così da confrontarlo
 con il DUT.
 
-### R1.1 Universe Synchronization applicata in ricezione
+**Regole decise** (dal proprietario del fork, 2 dicembre 2026):
 
-**Stato.** `sACNSynchronizationRX` emette `synchronize(syncAddress)`
-(`sacnsynchronization.cpp`), ma nessuno lo collega: `sACNListener` applica i livelli appena
-arriva il pacchetto dati e si limita ad aprire un listener sull'universo di sync
-(`ps->sync_listener`).
+- **LTP, una sola variante ("ultimo cambio")**, valutata indirizzo per indirizzo e solo tra le
+  sorgenti alla priorità più alta: vince la sorgente che ha cambiato il livello più di recente.
+  Una nuova sorgente conta come il cambio più recente, ma rispetta comunque la priorità. Se
+  sparisce la sorgente vincente, vince quella con priorità maggiore e, a parità, quella con il
+  cambio più recente. Le opzioni "Ignora priorità", "Nuova sorgente vince al primo cambio" e la
+  variante "ultimo pacchetto" non servono.
+- **Sync in ricezione**: prima di un pacchetto di sync la sorgente è non sincronizzata (livelli
+  applicati all'arrivo). Se il sync si perde: con Force_Synchronization a 0 la sorgente resta
+  sincronizzata finché arriva un nuovo sync o finché la sorgente va in timeout; con
+  Force_Synchronization a 1 torna non sincronizzata. A ogni passaggio da sincronizzata a non
+  sincronizzata i dati non ancora applicati vengono scartati.
 
-**Proposta.**
-
-- In `sACNSource` aggiungere un buffer in attesa (`pending_level_array`, `pending_slot_count`,
-  `has_pending`) e lo stato `synced` (sincronizzato o no).
-- In `sACNListener::processDatagram()`: se la sorgente ha `synchronization != 0` e la sync è
-  attiva, i livelli 0x00 vanno nel buffer in attesa invece che in `level_array`.
-- Collegare `sACNSynchronizationRX::synchronize` al listener (connessione accodata, perché il
-  listener ha un thread proprio): all'arrivo del sync sull'indirizzo giusto, i buffer in attesa
-  di tutte le sorgenti di quell'universo passano in `level_array` e si esegue il merge.
-- **Perdita del sync**: se non arrivano pacchetti di sync per `E131_NETWORK_DATA_LOSS_TIMEOUT`,
-  leggere il bit Force_Synchronization (oggi ignorato) dell'ultimo pacchetto dati:
-  - bit a 0 → le uscite restano ferme sull'ultimo frame sincronizzato;
-  - bit a 1 → si torna al funzionamento non sincronizzato e i dati si applicano subito.
-- **Primo pacchetto**: definire il comportamento prima del primo sync (dati applicati subito
-  finché non arriva un sync, come prevede E1.31-2018 §11) e verificarlo sul testo dello standard.
-- Opzione nelle Preferenze **"Applica Universe Synchronization in ricezione"**, disattivata di
-  default per non cambiare il comportamento dell'upstream.
-- Universe View: indicatore "in attesa di sync" / "sync perso (Force Sync on/off)", contatori di
-  frame trattenuti e sync ricevuti, tempo tra l'ultimo dato e il sync.
-
-**File.** `sacnlistener.*`, `streamingacn.h` (`sACNSource`), `sacnsynchronization.*`,
-`preferences.*`, `universeview.*`.
-
-**Criteri di accettazione.** Test su loopback con il TX del fork: con sync attivo, i livelli
-cambiano solo dopo il pacchetto di sync; sospendendo il sync (R3.2) i livelli restano fermi con
-Force Sync off e seguono i dati con Force Sync on.
-
-### R1.2 Modalità di merge selezionabile (HTP / LTP)
-
-**Stato.** `performMerge()` fa due passaggi fissi: trova la priorità più alta per indirizzo,
-poi tra le sorgenti a quella priorità prende il livello più alto (HTP).
-
-**Proposta.** Separare i due passaggi e rendere configurabile il secondo, per universo:
-
-| Modalità | Regola tra le sorgenti a pari priorità |
+| Voce | Stato |
 |---|---|
-| HTP (attuale) | livello più alto |
-| LTP — ultimo cambio | la sorgente che ha **cambiato valore** su quell'indirizzo più di recente |
-| LTP — ultimo pacchetto | la sorgente da cui è arrivato l'ultimo pacchetto per quell'universo |
-
-Opzioni aggiuntive, perché ogni ricevitore implementa l'LTP in modo diverso (non fa parte di
-E1.31):
-
-- **Ignora priorità**: merge HTP/LTP su tutte le sorgenti, come i nodi che hanno questa opzione.
-- **Nuova sorgente in LTP**: vince subito oppure solo al suo primo cambio di valore.
-- **Perdita del vincitore in LTP**: passa alla sorgente con il cambio più recente tra quelle
-  rimaste.
-
-Implementazione:
-
-- In `sACNSource`, un timestamp per indirizzo dell'ultimo cambio (`last_change_ts`), aggiornato
-  in `storeReceivedLevels()` dove già si calcola `dirty_array`, e il timestamp dell'ultimo
-  pacchetto.
-- In `performMerge()`, una funzione di scelta per modalità al posto del ciclo HTP finale.
-  Attenzione: oggi il merge viene ottimizzato sugli indirizzi "dirty"; in LTP un cambio di una
-  sorgente cambia il vincitore anche se il suo livello è più basso, quindi la logica degli
-  indirizzi da rifondere va verificata.
-- Universe View: menu della modalità di merge e, per ogni indirizzo, il motivo della vittoria
-  (priorità, livello, ultimo cambio).
-
-**File.** `sacnlistener.*`, `streamingacn.h`, `universeview.*`, `preferences.*`.
-
-**Criteri di accettazione.** Test su loopback con due sorgenti alla stessa priorità: in HTP vince
-sempre il valore più alto; in LTP vince l'ultimo cambio, anche verso un valore più basso; con PAP
-diverse per indirizzo la priorità continua a prevalere su HTP/LTP.
-
-### R1.3 Esportazione del risultato atteso
-
-Esportare in CSV (esiste già `csvmodelexport`) il risultato del merge per indirizzo, con
-sorgente vincente e priorità. Serve per il confronto manuale finché non c'è R6.
+| R1.1 Sync applicato in ricezione, bit Force_Synchronization letto, opzione nelle Preferenze (spenta di default), stato del sync nella colonna Sync delle sorgenti | fatto |
+| R1.2 Merge HTP / LTP selezionabile nelle Preferenze | fatto (per tutti gli universi, non per singolo universo) |
+| R1.3 Esportazione CSV del risultato del merge (Universe View, "Export Merge Result...") | fatto |
+| Universe View: motivo della vittoria per indirizzo (priorità, livello, ultimo cambio) | da fare |
+| Verifica con la sospensione del sync del trasmettitore | dopo R3.2; oggi coperta dai test con pacchetti costruiti nel test |
 
 ---
 
@@ -282,7 +233,7 @@ sync produce il comportamento atteso secondo il bit Force Sync.
 
 Oggi le prove con molte sorgenti PAP richiedono una finestra Transmit per sorgente.
 
-- Colonne **Priority Mode** e **Force Sync** in `multiuniverse.*`.
+- Colonne **Priority Mode** e **Force Sync** in `multiuniverse.*` (Force Sync fatta nella fase 1).
 - Pulsante per riga che apre `ConfigurePerChanPrioDlg` (lo stesso editor della Transmit).
 - Riusare la logica di handover già presente in `sACNSentUniverse`, che non dipende dalla
   finestra.
@@ -310,16 +261,18 @@ sorgente vincente sparisce.
 
 | Voce | Proposta | Base esistente |
 |---|---|---|
-| R5.1 Stop senza Stream_Terminated | Pulsante "Stop (timeout)" accanto a Start: la sorgente smette di trasmettere e il ricevitore deve accorgersene dopo 2,5 s | `CStreamServer::RemoveUniverse()` |
+| R5.1 Stop senza Stream_Terminated (fatto) | Pulsante "Stop (timeout)" accanto a Start: la sorgente smette di trasmettere e il ricevitore deve accorgersene dopo 2,5 s | `CStreamServer::RemoveUniverse()` |
 | R5.2 Stream_Terminated senza fermarsi | Invia i 3 pacchetti di terminazione e poi riprende | `OptionsStreamTerminated()` |
 | R5.3 Pausa di N ms | Interrompe l'invio per un tempo inferiore o superiore al timeout | flag di sospensione in `TickLoop` |
-| R5.4 Preview modificabile durante la trasmissione | Il bit Preview si cambia senza fermare la sorgente | `OptionsPreviewData()` |
+| R5.4 Preview modificabile durante la trasmissione (fatto) | Il bit Preview si cambia senza fermare la sorgente | `OptionsPreviewData()` |
 | R5.5 Anomalie di sequenza | Pacchetto perso, salto, duplicato, pacchetto vecchio (nella finestra di scarto -20..0), ripartenza da 0 come dopo un riavvio | `DEBUG_DROP_PACKET`, `GetPSeq()` |
 | R5.6 CID manuale | CID impostabile o copiato da un'altra finestra (CID duplicato su più IP) | `sACNSentUniverse::setCID()` |
 | R5.7 Priorità della sorgente non valida | Priorità > 200 nell'intestazione | come R4.2 |
 
 Interfaccia: riquadro "Fault injection" nella Transmit, visibile solo con un'opzione nelle
 Preferenze ("Modalità test avanzata"), per non confondere chi usa lo strumento normalmente.
+Nella fase 1 il pulsante "Stop (timeout)" è sempre visibile, con un tooltip che lo descrive:
+l'opzione arriverà con il resto di R5.
 
 **Regola da mantenere.** Le iniezioni di guasti non devono violare le regole di `CLAUDE.md`
 quando non sono attive: in particolare, mai Stream_Terminated su un flusso 0xDD a trasmissione
@@ -363,14 +316,18 @@ uscita fisica è di circa 23 ms; per misure più fini serve l'uscita in rete del
 
 ## Questioni aperte
 
-1. **Definizione di LTP**: quali varianti usano i ricevitori da testare? Determina le opzioni
-   di R1.2.
-2. **Comportamento del sync prima del primo pacchetto di sync e alla perdita**: verificare sul
-   testo di E1.31-2018 §11 e §6.2.6 prima di implementare R1.1 (la definizione di Force Sync in
-   [universe-synchronization.md](universe-synchronization.md) è riportata a memoria).
-3. **Hardware per R6**: quali interfacce DMX in ingresso sono disponibili, e se i DUT hanno
+Risolte il 2 dicembre 2026: la definizione di LTP e il comportamento del sync in ricezione (vedi
+R1). Restano:
+
+1. **Hardware per R6**: quali interfacce DMX in ingresso sono disponibili, e se i DUT hanno
    un'uscita sACN/Art-Net.
-4. **Formato degli scenari**: JSON (proposto, nessuna dipendenza in più grazie a `QJsonDocument`)
+2. **Formato degli scenari**: JSON (proposto, nessuna dipendenza in più grazie a `QJsonDocument`)
    o altro.
-5. **Upstream**: R1 e R5.1 potrebbero interessare anche `docsteer/sacnview`; tenerle separate in
+3. **Lock sui buffer di trasmissione**: correggere le scritture senza lock emerse in R0 (vedi
+   [test-automatici.md](test-automatici.md)), valutando la contesa con il thread di trasmissione.
+4. **Upstream**: R1 e R5.1 potrebbero interessare anche `docsteer/sacnview`; tenerle separate in
    commit puliti se si vuole proporle come pull request.
+5. **Casi LTP da confermare** (interpretazioni adottate in R1, vedi
+   [ricevitore-di-riferimento.md](ricevitore-di-riferimento.md)): un cambio di priorità o un
+   indirizzo che passa da priorità 0 a una priorità valida (0xDD) non conta come cambio di
+   livello; una sorgente che torna dopo la perdita conta come nuova.

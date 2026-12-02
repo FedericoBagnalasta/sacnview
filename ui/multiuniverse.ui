@@ -77,6 +77,11 @@
      </column>
      <column>
       <property name="text">
+       <string>Force Sync</string>
+      </property>
+     </column>
+     <column>
+      <property name="text">
        <string>Control</string>
       </property>
      </column>

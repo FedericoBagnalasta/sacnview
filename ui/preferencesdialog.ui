@@ -506,6 +506,50 @@
          </widget>
         </item>
         <item>
+         <layout class="QHBoxLayout" name="hlRxMergeMode">
+          <item>
+           <widget class="QLabel" name="lblRxMergeMode">
+            <property name="text">
+             <string>Merge of sources at the same priority</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QComboBox" name="cbRxMergeMode">
+            <property name="toolTip">
+             <string>Per address, between the sources at the highest priority.
+HTP: the highest level wins.
+LTP: the source that changed the level last wins; a new source counts as the latest change. If the winning source is lost, the latest change among the remaining sources at the highest priority wins.</string>
+            </property>
+            <item>
+             <property name="text">
+              <string>HTP (highest level)</string>
+             </property>
+            </item>
+            <item>
+             <property name="text">
+              <string>LTP (latest change)</string>
+             </property>
+            </item>
+           </widget>
+          </item>
+         </layout>
+        </item>
+        <item>
+         <widget class="QCheckBox" name="cbRxApplySync">
+          <property name="toolTip">
+           <string>Apply E1.31 Universe Synchronization to the received levels.
+Before its first synchronization packet a source is not synchronized: levels are applied on arrival.
+Afterwards its levels are held and applied by the next synchronization packet.
+Synchronization lost (no packet for 2.5 s): Force_Synchronization 0 keeps holding until it resumes or the source times out; Force_Synchronization 1 applies levels on arrival again.
+Leaving synchronized operation discards the levels not yet applied.</string>
+          </property>
+          <property name="text">
+           <string>Apply Universe Synchronization in reception</string>
+          </property>
+         </widget>
+        </item>
+        <item>
          <widget class="QGroupBox" name="gbETC">
           <property name="title">
            <string>Electronic Theatre Controls Extensions</string>

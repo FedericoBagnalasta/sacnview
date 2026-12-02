@@ -64,7 +64,7 @@ sACNSource::sACNSource(const CID & source_cid, uint16_t universe)
     : src_cid(source_cid), universe(universe)
 {}
 
-void sACNSource::storeReceivedLevels(const uint8_t * pdata, uint16_t rx_slot_count)
+void sACNSource::storeReceivedLevels(const uint8_t * pdata, uint16_t rx_slot_count, quint64 change_stamp)
 {
     // Copy the last array back
     last_level_array = level_array;
@@ -72,23 +72,31 @@ void sACNSource::storeReceivedLevels(const uint8_t * pdata, uint16_t rx_slot_cou
     if (rx_slot_count < level_array.size()) level_array.fill(0);
     memcpy(level_array.data(), pdata, rx_slot_count);
 
+    // LTP: a new (or resumed) source counts as a change on every address
+    if (ltp_new)
+    {
+        ltp_stamp.fill(change_stamp);
+        ltp_new = false;
+    }
+
     // Slot count change, re-merge all slots
+    const quint16 old_slot_count = slot_count;
     if (slot_count != rx_slot_count)
     {
         slot_count = rx_slot_count;
         source_params_change = true;
         source_levels_change = true;
         dirty_array.fill(true);
-        return;
     }
 
-    // Compare the two
+    // Compare the two. An address the source did not send before counts as changed.
     for (int i = 0; i < slot_count; ++i)
     {
-        if (level_array[i] != last_level_array[i])
+        if (i >= old_slot_count || level_array[i] != last_level_array[i])
         {
-            dirty_array[i] |= true;
+            dirty_array[i] = true;
             source_levels_change = true;
+            ltp_stamp[i] = change_stamp;
         }
     }
 }

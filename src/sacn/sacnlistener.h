@@ -177,6 +177,10 @@ private slots:
     void performMerge();
     void checkSourceExpiration();
     void sampleExpiration();
+    // A synchronization packet was received for the address (queued from sACNSynchronizationRX)
+    void synchronize(quint16 syncAddress);
+    // Force_Synchronization 1 sources leave sync mode once synchronization is lost
+    void checkSyncLoss();
 
 protected:
 
@@ -210,4 +214,14 @@ private:
     QElapsedTimer m_mergesPerSecondTimer;
 
     sACNRxSocket::sBindStatus m_bindStatus;
+
+    // Universe Synchronization in reception
+    QHash<quint16, QElapsedTimer> m_lastSync; // per synchronization address: last packet received
+    bool syncLost(quint16 syncAddress) const;
+    void leaveSyncMode(sACNSource * ps); // discards the held levels
+    void updateSyncState(sACNSource * ps); // emits sourceChanged when the state changes
+
+    // LTP merge: arrival order of the level packets
+    quint64 m_arrivalCounter = 0;
+    int m_lastMergeMode = -1;
 };

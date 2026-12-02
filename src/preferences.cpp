@@ -75,6 +75,8 @@ static const QString S_RX_FLICKERFINDERSHOWINFO = QStringLiteral("Rx/FlickerFind
 static const QString S_RX_ETC_DD = QStringLiteral("Rx/EnableDD");
 static const QString S_RX_ETC_DDONLY = QStringLiteral("Rx/ShowDDNoLevelSource");
 static const QString S_RX_BAD_PRIORITY = QStringLiteral("Rx/MergeBadPriority");
+static const QString S_RX_MERGE_MODE = QStringLiteral("Rx/MergeMode");
+static const QString S_RX_APPLY_SYNC = QStringLiteral("Rx/ApplySync");
 
 // Pathway Receive
 static const QString S_PATHWAYSECURE_RX = QStringLiteral("PathwaySecure/Rx/Enable");
@@ -406,6 +408,8 @@ void Preferences::savePreferences() const
     settings.setValue(S_RX_FLICKERFINDERSHOWINFO, QVariant(m_flickerFinderShowInfo));
 
     settings.setValue(S_RX_BAD_PRIORITY, m_rxbadpriority);
+    settings.setValue(S_RX_MERGE_MODE, static_cast<int>(m_rxMergeMode));
+    settings.setValue(S_RX_APPLY_SYNC, m_rxApplySync);
 
     settings.setValue(S_TX_DEFAULT_SOURCENAME, m_sDefaultTransmitName);
     settings.setValue(S_TX_TIMEOUT, QVariant(m_nNumSecondsOfSacn));
@@ -497,6 +501,10 @@ void Preferences::loadPreferences()
     m_txrateoverride = settings.value(S_TX_RATE_OVERRIDE, m_txrateoverride).toBool();
     m_txbadpriority = settings.value(S_TX_BAD_PRIORITY, m_txbadpriority).toBool();
     m_rxbadpriority = settings.value(S_RX_BAD_PRIORITY, m_rxbadpriority).toBool();
+    m_rxMergeMode = (settings.value(S_RX_MERGE_MODE, static_cast<int>(m_rxMergeMode)).toInt() == static_cast<int>(RxMergeMode::LTP))
+        ? RxMergeMode::LTP
+        : RxMergeMode::HTP;
+    m_rxApplySync = settings.value(S_RX_APPLY_SYNC, m_rxApplySync).toBool();
     {
         QVariant v = settings.value(S_LOCALE, m_locale);
         if (v.typeId() == QMetaType::QLocale)

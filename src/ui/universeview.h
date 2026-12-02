@@ -61,6 +61,7 @@ protected slots:
     void on_btnClearOffline_clicked();
     void on_btnLogWindow_clicked();
     void on_btnExportSourceList_clicked();
+    void on_btnExportMerge_clicked();
     void listenerStarted(int universe);
 
     void onFlickerFinderChanged();

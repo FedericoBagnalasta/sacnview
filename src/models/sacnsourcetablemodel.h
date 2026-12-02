@@ -146,6 +146,8 @@ private:
         SourceSecure security = SourceSecure::None;
         uint16_t universe = 0;
         uint16_t sync_universe = 0;
+        sACNSource::SyncState sync_state = sACNSource::SyncState::NotSynchronized;
+        bool force_sync = false;
         uint16_t slot_count = 0;
         uint8_t priority = 0;
         bool preview = false;

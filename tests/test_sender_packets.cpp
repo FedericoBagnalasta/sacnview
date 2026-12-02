@@ -761,3 +761,62 @@ TEST_F(SenderPackets, StopSendingTwiceDoesNotTerminateOtherSource)
     for (const auto & p : dmxB) EXPECT_FALSE(p.terminated()) << "Stream_Terminated on the other source";
     EXPECT_TRUE(b.isSending());
 }
+
+// Stop without Stream_Terminated (fault injection, roadmap R5.1): 0x00 and 0xDD stop at once
+TEST_F(SenderPackets, StopWithoutTerminateIsSilent)
+{
+    auto & s = makeSource(3411);
+    auto pap = papPattern(150, 50);
+    s.setPerChannelPriorities(pap.data());
+    s.setPriorityMode(PriorityMode::PER_ADDRESS);
+    s.startSending();
+    m_capture->pump(1200);
+
+    s.stopSending(false);
+    const qint64 tStop = m_capture->now();
+    m_capture->pump(2500);
+
+    EXPECT_FALSE(s.isSending());
+    EXPECT_FALSE(dataOf(s, STARTCODE_DMX).empty());
+    EXPECT_FALSE(dataOf(s, STARTCODE_PRIORITY).empty());
+    for (const auto & p : dataOf(s))
+    {
+        EXPECT_FALSE(p.terminated()) << "Stream_Terminated at t=" << p.t << " ms";
+        EXPECT_LT(p.t, tStop + kSettleMs) << "packet after the stop, start code " << int(p.startCode);
+    }
+}
+
+// Preview_Data changed while sending: both streams carry the new bit at once, nothing restarts
+TEST_F(SenderPackets, PreviewChangesWhileSending)
+{
+    auto & s = makeSource(3412);
+    auto pap = papPattern(150, 50);
+    s.setPerChannelPriorities(pap.data());
+    s.setPriorityMode(PriorityMode::PER_ADDRESS);
+    s.startSending();
+    m_capture->pump(1200);
+
+    s.setPreview(true);
+    const qint64 tOn = m_capture->now();
+    m_capture->pump(1300);
+    s.setPreview(false);
+    const qint64 tOff = m_capture->now();
+    m_capture->pump(1300);
+
+    EXPECT_TRUE(s.isPreview() == false);
+    auto preview = [](const Packet & p) { return (p.options & PREVIEW_DATA_OPTION) != 0; };
+    const auto all = dataOf(s);
+    for (const auto & p : all)
+    {
+        if (p.t < tOn)
+            EXPECT_FALSE(preview(p)) << "t=" << p.t << " ms";
+        else if (p.t >= tOn + kSettleMs && p.t < tOff)
+            EXPECT_TRUE(preview(p)) << "t=" << p.t << " ms, start code " << int(p.startCode);
+        else if (p.t >= tOff + kSettleMs)
+            EXPECT_FALSE(preview(p)) << "t=" << p.t << " ms, start code " << int(p.startCode);
+    }
+    EXPECT_TRUE(arrivesSoon(dataOf(s, STARTCODE_DMX), tOn, preview)) << "0x00 without Preview_Data";
+    EXPECT_TRUE(arrivesSoon(dataOf(s, STARTCODE_PRIORITY), tOn, preview)) << "0xDD without Preview_Data";
+    for (const auto & p : all) EXPECT_FALSE(p.terminated());
+    expectContinuousSequence(all);
+}

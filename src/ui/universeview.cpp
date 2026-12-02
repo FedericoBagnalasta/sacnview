@@ -25,6 +25,7 @@
 #include "ui_universeview.h"
 
 #include "models/csvmodelexport.h"
+#include "models/mergeresultexport.h"
 #include "models/sacnsourcetablemodel.h"
 
 #include "delegates/resettablecounterdelegate.h"
@@ -435,6 +436,29 @@ void UniverseView::on_btnExportSourceList_clicked()
     // Export as CSV
     CsvModelExporter csv_export(m_sourceTableModel);
     csv_export.saveAs(filename);
+}
+
+void UniverseView::on_btnExportMerge_clicked()
+{
+    if (!m_listener)
+    {
+        QMessageBox::information(this, tr("Export Merge Result"), tr("Start reception first"));
+        return;
+    }
+
+    const QString filename = QFileDialog::getSaveFileName(
+        this,
+        tr("Export Merge Result"),
+        QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation),
+        QStringLiteral("*.csv"));
+
+    if (filename.isEmpty()) return;
+
+    const auto & prefs = Preferences::Instance();
+    const QString mode = (prefs.GetRxMergeMode() == Preferences::RxMergeMode::LTP) ? QStringLiteral("LTP")
+                                                                                   : QStringLiteral("HTP");
+    if (!SaveMergeResultCsv(filename, m_listener->mergedLevels(), mode, prefs.GetRxApplySync()))
+        QMessageBox::warning(this, tr("Export Merge Result"), tr("Unable to write %1").arg(filename));
 }
 
 void UniverseView::selectedAddressesChanged(QList<int> addresses)

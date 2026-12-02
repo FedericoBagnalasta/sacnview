@@ -45,6 +45,16 @@ sACNListener::sACNListener(int universe, QObject * parent)
     qRegisterMetaType<QHostAddress>("QHostAddress");
     m_current_levels.fill(-1);
     m_current_priorities.fill(-1);
+    m_mergesPerSecondTimer.start();
+
+    // Universe Synchronization in reception. Always queued: the packet may be processed by this
+    // same listener (sync address = this universe) while it holds m_processMutex.
+    connect(
+        sACNSynchronizationRX::getInstance(),
+        &sACNSynchronizationRX::synchronize,
+        this,
+        &sACNListener::synchronize,
+        Qt::QueuedConnection);
 }
 
 sACNListener::~sACNListener()
@@ -156,6 +166,7 @@ void sACNListener::timerEvent(QTimerEvent * ev)
 
     performMerge();
     checkSourceExpiration();
+    checkSyncLoss();
 }
 
 void sACNListener::checkSourceExpiration()
@@ -169,6 +180,10 @@ void sACNListener::checkSourceExpiration()
             {
                 (*it)->src_valid = false;
                 (*it)->src_stable = false;
+                // Data loss also ends sync mode; a source that comes back counts as new for LTP
+                leaveSyncMode(*it);
+                (*it)->sync_state = sACNSource::SyncState::NotSynchronized;
+                (*it)->ltp_new = true;
                 CID::CIDIntoString((*it)->src_cid, cidstr);
                 emit sourceLost(*it);
                 m_mergeAll = true;
@@ -404,11 +419,17 @@ void sACNListener::processDatagram(
             ps->doing_per_channel = ps->waited_for_dd = false;
             newsourcenotify = false;
             ps->priority_wait.SetInterval(std::chrono::milliseconds(WAIT_PRIORITY));
+            ps->ltp_new = true;
         }
 
         if ((options & STREAM_TERMINATED_OPTION) == STREAM_TERMINATED_OPTION)
         {
-            // Source is terminating
+            // Source is terminating: levels held for synchronization are not applied any more
+            if (start_code == STARTCODE_DMX)
+            {
+                leaveSyncMode(ps);
+                updateSyncState(ps);
+            }
 
             //by setting this flag to false, 0xdd packets that may come in while the terminated data
             //packets come in won't reset the priority_wait timer
@@ -590,6 +611,7 @@ void sACNListener::processDatagram(
     if (validpacket)
     {
         ps->source_params_change = false;
+        bool levelsApplied = false;
 
         QString name = QString::fromUtf8(source_name);
 
@@ -639,8 +661,44 @@ void sACNListener::processDatagram(
                 ps->synchronization = synchronization;
                 ps->source_params_change = true;
             }
+            const bool forceSync = (options & FORCE_SYCHRONIZATION_OPTION) == FORCE_SYCHRONIZATION_OPTION;
+            if (ps->force_sync != forceSync)
+            {
+                ps->force_sync = forceSync;
+                ps->source_params_change = true;
+            }
 
-            ps->storeReceivedLevels(pdata, slot_count);
+            // Arrival order, for the LTP merge
+            const quint64 stamp = ++m_arrivalCounter;
+
+            // Universe Synchronization: a source in sync mode leaves it when its data stop
+            // carrying that synchronization address, or when synchronization is lost and
+            // Force_Synchronization is 1. With Force_Synchronization 0 it keeps holding.
+            if (Preferences::Instance().GetRxApplySync() && synchronization != NOT_SYNCHRONIZED_VALUE)
+            {
+                if (ps->sync_mode && ps->sync_mode_address != synchronization) leaveSyncMode(ps);
+                if (ps->sync_mode && ps->force_sync && syncLost(synchronization)) leaveSyncMode(ps);
+            }
+            else if (ps->sync_mode)
+            {
+                leaveSyncMode(ps);
+            }
+
+            if (ps->sync_mode)
+            {
+                // Held: applied by the next synchronization packet (only the latest one is kept)
+                ps->pending_levels.fill(0);
+                memcpy(ps->pending_levels.data(), pdata, slot_count);
+                ps->pending_slot_count = slot_count;
+                ps->pending_stamp = stamp;
+                ps->has_pending = true;
+            }
+            else
+            {
+                ps->storeReceivedLevels(pdata, slot_count, stamp);
+                levelsApplied = true;
+            }
+            updateSyncState(ps);
 
             // FPS Counter - we count only DMX frames
             ps->fpscounter.newFrame(packet_tock);
@@ -667,16 +725,19 @@ void sACNListener::processDatagram(
             ps->source_params_change = false;
         }
 
-        // Listen to synchronization source
-        if (ps->synchronization && (!ps->sync_listener || ps->sync_listener->universe() != ps->synchronization))
+        // Listen to synchronization source (only when this listener receives from the network:
+        // a listener fed directly through processDatagram, as in the unit tests, does not join
+        // other multicast groups)
+        if (!m_sockets.empty() && ps->synchronization
+            && (!ps->sync_listener || ps->sync_listener->universe() != ps->synchronization))
         {
             ps->sync_listener = sACNManager::Instance().getListener(ps->synchronization);
         }
 
         // Merge
         performMerge();
-        // Inform everyone who cares that a DMX packet has been received
-        if (start_code == STARTCODE_DMX)
+        // Inform everyone who cares that DMX levels have been received (held levels: on sync)
+        if (levelsApplied)
         {
             QMutexLocker locker(&m_directCallbacksMutex);
             for (IDmxReceivedCallback * callback : m_dmxReceivedCallbacks)
@@ -709,6 +770,96 @@ void sACNListener::removeDirectCallback(IDmxReceivedCallback * callback)
     }
 }
 
+bool sACNListener::syncLost(quint16 syncAddress) const
+{
+    const auto it = m_lastSync.constFind(syncAddress);
+    return it == m_lastSync.constEnd() || it->hasExpired(E131_NETWORK_DATA_LOSS_TIMEOUT);
+}
+
+void sACNListener::leaveSyncMode(sACNSource * ps)
+{
+    // Every transition from sync to non-sync discards the levels not yet applied
+    if (ps->has_pending) ++ps->sync_discarded;
+    ps->has_pending = false;
+    ps->sync_mode = false;
+    ps->sync_mode_address = NOT_SYNCHRONIZED_VALUE;
+}
+
+void sACNListener::updateSyncState(sACNSource * ps)
+{
+    auto state = sACNSource::SyncState::NotSynchronized;
+    if (ps->sync_mode)
+    {
+        state = (syncLost(ps->sync_mode_address) && !ps->force_sync) ? sACNSource::SyncState::Holding
+                                                                      : sACNSource::SyncState::Synchronized;
+    }
+    if (ps->sync_state != state)
+    {
+        ps->sync_state = state;
+        emit sourceChanged(ps);
+    }
+}
+
+void sACNListener::synchronize(quint16 syncAddress)
+{
+    // Data packets sent before the synchronization packet may still wait in this listener's
+    // sockets (the synchronization packet can arrive on another universe's socket)
+    readPendingDatagrams();
+
+    QMutexLocker locker(&m_processMutex);
+
+    m_lastSync[syncAddress].start();
+    if (!Preferences::Instance().GetRxApplySync()) return;
+
+    const tock packet_tock = sACNManager::GetTock();
+    std::vector<sACNSource *> applied;
+    for (sACNSource * ps : m_sources)
+    {
+        if (!ps->src_valid || ps->synchronization != syncAddress) continue;
+
+        // In sync mode: apply the held levels. Not yet: sync mode starts with this packet.
+        if (ps->sync_mode && ps->has_pending)
+        {
+            ps->has_pending = false;
+            ps->storeReceivedLevels(ps->pending_levels.data(), ps->pending_slot_count, ps->pending_stamp);
+            applied.push_back(ps);
+            if (ps->source_params_change)
+            {
+                emit sourceChanged(ps);
+                ps->source_params_change = false;
+            }
+        }
+        ps->sync_mode = true;
+        ps->sync_mode_address = syncAddress;
+        updateSyncState(ps);
+    }
+
+    if (applied.empty()) return;
+
+    performMerge();
+    QMutexLocker callbackLocker(&m_directCallbacksMutex);
+    for (const sACNSource * ps : applied)
+    {
+        for (IDmxReceivedCallback * callback : m_dmxReceivedCallbacks)
+        {
+            callback->sACNListenerDmxReceived(packet_tock, m_universe, m_merged_levels, ps);
+        }
+    }
+}
+
+void sACNListener::checkSyncLoss()
+{
+    QMutexLocker locker(&m_processMutex);
+    const bool applySync = Preferences::Instance().GetRxApplySync();
+    for (sACNSource * ps : m_sources)
+    {
+        if (!ps->sync_mode) continue;
+        // Preference turned off, or synchronization lost with Force_Synchronization 1
+        if (!applySync || (ps->force_sync && syncLost(ps->sync_mode_address))) leaveSyncMode(ps);
+        updateSyncState(ps);
+    }
+}
+
 inline bool isPatched(const sACNSource & source, uint16_t address)
 {
     // Can only be unpatched if we have DD packets
@@ -730,6 +881,15 @@ void sACNListener::performMerge()
     ++m_mergeCounter;
 
     const bool discardOutOfRange = !Preferences::Instance().GetMergeIllegalPriorities();
+
+    // Merge between sources at the highest priority: HTP or LTP. A change of mode re-merges all.
+    const auto mergeMode = Preferences::Instance().GetRxMergeMode();
+    if (static_cast<int>(mergeMode) != m_lastMergeMode)
+    {
+        m_lastMergeMode = static_cast<int>(mergeMode);
+        m_mergeAll = true;
+    }
+    const bool ltp = (mergeMode == Preferences::RxMergeMode::LTP);
 
     //array of addresses to merge. to prevent duplicates and because you can have
     //an odd collection of addresses, addresses[n] would be 'n' for the value in question
@@ -875,15 +1035,35 @@ void sACNListener::performMerge()
             merged_level.winningPriority = m_last_priorities[address];
         }
 
+        // HTP: highest level (the first source wins a tie).
+        // LTP: the source whose level on this address changed last (a new source counts as a
+        // change); same arrival order cannot happen between sources, the level decides anyway.
+        sACNSource * winner = nullptr;
         for (sACNSource * s : sourceList)
         {
-            if (s->level_array[address] > m_last_levels[address])
+            if (!winner)
             {
-                m_last_levels[address] = s->level_array[address];
-                merged_level.level = m_last_levels[address];
-                merged_level.winningSource = s;
-                merged_level.winningPriority = m_last_priorities[address];
+                winner = s;
+                continue;
             }
+            if (ltp)
+            {
+                if (s->ltp_stamp[address] > winner->ltp_stamp[address]
+                    || (s->ltp_stamp[address] == winner->ltp_stamp[address]
+                        && s->level_array[address] > winner->level_array[address]))
+                    winner = s;
+            }
+            else if (s->level_array[address] > winner->level_array[address])
+            {
+                winner = s;
+            }
+        }
+        if (winner)
+        {
+            m_last_levels[address] = winner->level_array[address];
+            merged_level.level = m_last_levels[address];
+            merged_level.winningSource = winner;
+            merged_level.winningPriority = m_last_priorities[address];
         }
 
         // Remove the winning source from the list of others

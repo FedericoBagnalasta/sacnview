@@ -116,6 +116,8 @@ void PreferencesDialog::showEvent(QShowEvent * e)
     ui->cbDisplayBlind->setChecked(Preferences::Instance().GetBlindVisualizer());
     ui->cbETCDisplayDDOnlys->setChecked(Preferences::Instance().GetETCDisplayDDOnly());
     ui->gbETCDD->setChecked(Preferences::Instance().GetETCDD());
+    ui->cbRxMergeMode->setCurrentIndex(static_cast<int>(Preferences::Instance().GetRxMergeMode()));
+    ui->cbRxApplySync->setChecked(Preferences::Instance().GetRxApplySync());
 
     ui->gbPathwaySecureRx->setChecked(Preferences::Instance().GetPathwaySecureRx());
     ui->lePathwaySecureRxPassword->setText(Preferences::Instance().GetPathwaySecureRxPassword());
@@ -194,6 +196,10 @@ void PreferencesDialog::on_buttonBox_accepted()
     p.SetBlindVisualizer(ui->cbDisplayBlind->isChecked());
 
     p.SetMergeIllegalPriorities(ui->cbRxIllegalPriorities->isChecked());
+    p.SetRxMergeMode(
+        ui->cbRxMergeMode->currentIndex() == static_cast<int>(Preferences::RxMergeMode::LTP) ? Preferences::RxMergeMode::LTP
+                                                                                          : Preferences::RxMergeMode::HTP);
+    p.SetRxApplySync(ui->cbRxApplySync->isChecked());
 
     // Enable ETC DD?
     p.SetETCDD(ui->gbETCDD->isChecked());

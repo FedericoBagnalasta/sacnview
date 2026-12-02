@@ -57,6 +57,7 @@ private slots:
     void controlComboChanged(int value);
     void priorityChanged(int value);
     void syncChanged(int value);
+    void forceSyncChanged(bool force);
     void senderTimedout(int index);
 
 private:
@@ -78,6 +79,7 @@ private:
         COL_EFFECT,
         COL_PRIORITY,
         COL_SYNC,
+        COL_FORCESYNC,
         COL_CONTROL
     };
     QSignalMapper * m_timeoutMapper;

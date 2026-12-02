@@ -96,6 +96,7 @@ set(SACNVIEW_HEADERS
     src/ui/multiview.h
     src/models/sacnsourcetablemodel.h
     src/models/csvmodelexport.h
+    src/models/mergeresultexport.h
     src/widgets/glscopewidget.h
     src/widgets/steppedspinbox.h
     src/widgets/checkableheader.h
@@ -156,6 +157,7 @@ set(SACNVIEW_SOURCES
     src/widgets/glscopewidget.cpp
     src/models/sacnsourcetablemodel.cpp
     src/models/csvmodelexport.cpp
+    src/models/mergeresultexport.cpp
     src/widgets/checkableheader.cpp
     src/models/sacnlistenermodel.cpp
     src/delegates/resettablecounterdelegate.cpp

@@ -22,6 +22,8 @@ Prima di questa modifica la sincronizzazione era supportata solo in ricezione.
 **Finestra Multi Universe**
 - Nuova colonna **Sync Universe** per ogni riga: `Off` = non sincronizzato, altrimenti
   l'universo di sincronizzazione. Si può cambiare anche durante la trasmissione.
+- Colonna **Force Sync** (casella per riga, fase 1): bit Force_Synchronization, inviato solo
+  con una Sync Universe; si può cambiare anche durante la trasmissione.
 
 **Verifica**: un'altra istanza di sACNView in ricezione mostra il Synchronization Address
 delle sorgenti e i pacchetti di sync ricevuti.
@@ -77,6 +79,9 @@ cosa fare quando la sincronizzazione si perde, cioè quando smettono di arrivare
 - **1 (On)**: i ricevitori tornano al funzionamento non sincronizzato e applicano subito i dati
   successivi, senza attendere un nuovo pacchetto di sync.
 
+Come si comporta il ricevitore di riferimento di sACNView (sync applicato in ricezione) è
+descritto in [ricevitore-di-riferimento.md](ricevitore-di-riferimento.md).
+
 (Definizione riportata dal testo dello standard come ricordato durante lo sviluppo: verificarla
 sul documento ESTA se serve un riferimento formale.)
 
@@ -95,7 +100,8 @@ Implementazione:
   `btnForceSync` posto fuori dal riquadro `frSourceOpts`, che durante la trasmissione viene
   disattivato. Abilitazione in `updateSyncControls()` (ratified + sync abilitato), slot
   `on_btnForceSync_toggled()`.
-- La finestra Multi Universe non ha ancora un comando per questo bit.
+- Finestra Multi Universe (fase 1): colonna `COL_FORCESYNC`, una `QCheckBox` per riga collegata
+  a `MultiUniverse::forceSyncChanged()`, che chiama `setForceSync()` sulla sorgente della riga.
 
 ## Correzioni a codice esistente
 
@@ -192,7 +198,6 @@ disattivato con sync spento, attivo con sync abilitato, utilizzabile durante la 
 ## Limitazioni note
 
 - Le impostazioni di sync non vengono salvate tra un avvio e l'altro.
-- Il Force Sync è disponibile solo nella finestra Transmit, non nella Multi Universe.
 - Il CID del sync cambia a ogni avvio di sACNView e non è visibile nell'interfaccia.
 
 ## Storico dei commit

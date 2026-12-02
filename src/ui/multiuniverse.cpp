@@ -171,6 +171,20 @@ void MultiUniverse::addSource(
     connect(sb, QOverload<int>::of(&QSpinBox::valueChanged), this, &MultiUniverse::syncChanged);
     connect(sb, &QObject::destroyed, this, &MultiUniverse::removeWidgetFromIndex);
 
+    // Force_Synchronization bit, sent only while synchronized; can change while transmitting
+    QCheckBox * forceBox = new QCheckBox(this);
+    forceBox->setStyleSheet("margin-left:50%; margin-right:50%;");
+    forceBox->setChecked(sender->forceSync());
+    forceBox->setToolTip(
+        tr("Force_Synchronization bit, sent only with a Sync Universe.\n"
+           "Off: if sync packets stop, receivers hold until synchronization resumes.\n"
+           "On: if sync packets stop, receivers apply new data immediately."));
+    ui->tableWidget->setCellWidget(row, COL_FORCESYNC, forceBox);
+    m_widgetToFxEngine[forceBox] = fxEngine;
+    m_widgetToSender[forceBox] = sender.data();
+    connect(forceBox, &QCheckBox::toggled, this, &MultiUniverse::forceSyncChanged);
+    connect(forceBox, &QObject::destroyed, this, &MultiUniverse::removeWidgetFromIndex);
+
     QComboBox * cb = new QComboBox(this);
     cb->addItems(sACNEffectEngine::FxModeDescriptions());
     cb->setCurrentIndex((int)mode);
@@ -255,6 +269,16 @@ void MultiUniverse::syncChanged(int value)
     {
         sACNSentUniverse * u = m_widgetToSender.value(w);
         u->setSynchronization(static_cast<quint16>(value));
+    }
+}
+
+void MultiUniverse::forceSyncChanged(bool force)
+{
+    QWidget * w = dynamic_cast<QWidget *>(sender());
+    if (m_widgetToSender.contains(w))
+    {
+        sACNSentUniverse * u = m_widgetToSender.value(w);
+        u->setForceSync(force);
     }
 }
 

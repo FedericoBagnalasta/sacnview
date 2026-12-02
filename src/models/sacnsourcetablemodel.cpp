@@ -132,8 +132,24 @@ QVariant SACNSourceTableModel::getDisplayData(const RowData & rowData, int colum
         case COL_SYNC:
             if (rowData.protocol_version == sACNProtocolDraft)
                 return tr("N/A");
+            else if (rowData.sync_universe == 0)
+                return tr("No");
             else
-                return (rowData.sync_universe != 0 ? QString(tr("Yes (%1)")).arg(rowData.sync_universe) : tr("No"));
+            {
+                // Address, Force_Synchronization bit and, when applied in reception, the state
+                QString text = rowData.force_sync ? tr("Yes (%1, Force)").arg(rowData.sync_universe)
+                                                  : tr("Yes (%1)").arg(rowData.sync_universe);
+                if (Preferences::Instance().GetRxApplySync())
+                {
+                    switch (rowData.sync_state)
+                    {
+                        case sACNSource::SyncState::NotSynchronized: text += tr(" - not synced"); break;
+                        case sACNSource::SyncState::Synchronized: text += tr(" - synced"); break;
+                        case sACNSource::SyncState::Holding: text += tr(" - holding, sync lost"); break;
+                    }
+                }
+                return text;
+            }
         case COL_PREVIEW: return (rowData.preview ? tr("Yes") : tr("No"));
         case COL_IP: return rowData.ip.toString();
         case COL_FPS: return QStringLiteral("%1Hz").arg(QString::number(rowData.fps, 'f', 2));
@@ -340,7 +356,9 @@ QVariant SACNSourceTableModel::headerData(int section, Qt::Orientation orientati
                             .arg(MIN_SACN_PRIORITY)
                             .arg(MAX_SACN_PRIORITY)
                             .arg(DEFAULT_SACN_PRIORITY);
-                    case COL_SYNC: return tr("Does the source support Universe Synchronization?");
+                    case COL_SYNC:
+                        return tr("Synchronization address in the data packets (Force = Force_Synchronization bit). "
+                                  "With synchronization applied in reception (Preferences), the state of the source.");
                     case COL_PREVIEW:
                         return tr(
                             "Indicates that the data in this packet is intended for use in visualization or media "
@@ -638,6 +656,8 @@ void SACNSourceTableModel::RowData::Update(const sACNSource * source)
     }
 
     sync_universe = source->synchronization;
+    sync_state = source->sync_state;
+    force_sync = source->force_sync;
     slot_count = source->slot_count;
     priority = source->priority;
     preview = source->isPreview;

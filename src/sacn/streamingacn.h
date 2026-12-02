@@ -159,6 +159,31 @@ public:
     uint8_t priority = 0;
     uint16_t synchronization = 0;
     sACNManager::tListener sync_listener;
+
+    // Universe Synchronization in reception (used only when enabled in the preferences).
+    // A source enters sync mode when a synchronization packet arrives for the address its data
+    // packets carry; from then on its levels are held and applied by the next synchronization
+    // packet. Leaving sync mode discards the held levels.
+    enum class SyncState : quint8
+    {
+        NotSynchronized, // levels applied on arrival
+        Synchronized, // levels applied by synchronization packets
+        Holding // synchronization lost with Force_Synchronization 0: waiting for it to resume
+    };
+    SyncState sync_state = SyncState::NotSynchronized;
+    bool force_sync = false; // Force_Synchronization bit of the last 0x00 packet
+    bool sync_mode = false;
+    uint16_t sync_mode_address = 0; // the synchronization address sync_mode refers to
+    bool has_pending = false;
+    std::array<uint8_t, DMX_SLOT_MAX> pending_levels = {};
+    quint16 pending_slot_count = 0;
+    quint64 pending_stamp = 0; // arrival order of the held packet (LTP)
+    unsigned int sync_discarded = 0; // held frames discarded when leaving sync mode
+
+    // LTP merge: per address, arrival order of the packet that last changed the level
+    // (higher = more recent). A new or resumed source counts as a change on every address.
+    std::array<quint64, DMX_SLOT_MAX> ltp_stamp = {};
+    bool ltp_new = true;
     QString name;
     QHostAddress ip;
     FpsCounter fpscounter;
@@ -181,8 +206,9 @@ public:
     void resetSeqErr() { seqErr = 0; }
     void resetJumps() { jumps = 0; }
 
-    // Have received new levels, store and check for changes
-    void storeReceivedLevels(const uint8_t * pdata, uint16_t rx_slot_count);
+    // Have received new levels, store and check for changes.
+    // change_stamp: arrival order of the packet, recorded in ltp_stamp for the changed addresses
+    void storeReceivedLevels(const uint8_t * pdata, uint16_t rx_slot_count, quint64 change_stamp = 0);
     // Have received new priority array, store and check for changes
     void storeReceivedPriorities(const uint8_t * pdata, uint16_t rx_slot_count);
 

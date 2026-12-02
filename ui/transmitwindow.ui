@@ -633,6 +633,22 @@ Can be changed while transmitting.</string>
          </property>
         </widget>
        </item>
+       <item>
+        <widget class="QPushButton" name="btnStopTimeout">
+         <property name="enabled">
+          <bool>false</bool>
+         </property>
+         <property name="focusPolicy">
+          <enum>Qt::FocusPolicy::NoFocus</enum>
+         </property>
+         <property name="toolTip">
+          <string>Stop without Stream_Terminated packets (0x00 and 0xDD): the streams stop silently and receivers detect the loss only after their data loss timeout (2.5 s). Test function, not E1.31 compliant.</string>
+         </property>
+         <property name="text">
+          <string>Stop (timeout)</string>
+         </property>
+        </widget>
+       </item>
       </layout>
      </widget>
      <widget class="QTabWidget" name="tabWidget">

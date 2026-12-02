@@ -395,7 +395,9 @@ void transmitwindow::setUniverseOptsEnabled(bool enabled)
     {
         if (!liveEditable.contains(w)) w->setEnabled(enabled);
     }
-    ui->cbBlind->setEnabled(enabled ? ui->rbRatified->isChecked() : false);
+    // Preview_Data can be changed while transmitting (ratified E1.31 only)
+    ui->cbBlind->setEnabled(ui->rbRatified->isChecked());
+    ui->btnStopTimeout->setEnabled(!enabled);
 
     if (enabled)
     {
@@ -963,6 +965,23 @@ void transmitwindow::on_btnForceSync_toggled(bool checked)
     ui->btnForceSync->setText(checked ? tr("Force Sync: On") : tr("Force Sync: Off"));
     // Also while transmitting: the bit changes in the next data packets
     if (m_sender) m_sender->setForceSync(checked);
+}
+
+void transmitwindow::on_btnStopTimeout_pressed()
+{
+    if (!m_sender || !m_sender->isSending()) return;
+
+    // No Stream_Terminated: receivers find out only after their data loss timeout
+    m_sender->stopSending(false);
+    on_btnFxPause_pressed();
+    setUniverseOptsEnabled(true);
+    updateTitle();
+}
+
+void transmitwindow::on_cbBlind_toggled(bool checked)
+{
+    // While transmitting the Preview_Data bit changes in the next packets
+    if (m_sender && m_sender->isSending()) m_sender->setPreview(checked);
 }
 
 void transmitwindow::updateSyncControls()

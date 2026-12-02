@@ -18,6 +18,7 @@ add_executable(unit_test_sACNView
   test_glscopewidget.cpp
   test_fpscounter.cpp
   test_sender_packets.cpp
+  test_receiver_merge.cpp
 )
 
 target_include_directories(unit_test_sACNView PRIVATE

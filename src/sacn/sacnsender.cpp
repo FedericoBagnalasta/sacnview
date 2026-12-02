@@ -135,21 +135,30 @@ void sACNSentUniverse::startSending(bool preview)
     }
 }
 
-void sACNSentUniverse::stopSending()
+void sACNSentUniverse::stopSending(bool terminate)
 {
     // Not sending: m_handle may now belong to another source (handles are reused), don't touch it
     if (!m_isSending) return;
 
     if (m_papHandoverTimer) m_papHandoverTimer->stop();
 
-    CStreamServer::getInstance()->DestroyUniverse(m_handle);
+    // Without terminate the streams are removed at once: no Stream_Terminated packets
+    const auto stop = [terminate](uint handle)
+    {
+        if (terminate)
+            CStreamServer::getInstance()->DestroyUniverse(handle);
+        else
+            CStreamServer::getInstance()->RemoveUniverse(handle);
+    };
+
+    stop(m_handle);
     m_handle = 0;
     m_isSending = false;
 
     // The 0xDD stream exists independently of the current mode (it may be in the handover)
     if (m_priorityActive)
     {
-        CStreamServer::getInstance()->DestroyUniverse(m_priorityHandle);
+        stop(m_priorityHandle);
         m_priorityHandle = 0;
         m_priorityActive = false;
         m_perChannelPriorities = nullptr;
@@ -369,6 +378,21 @@ void sACNSentUniverse::setPerSourcePriority(quint8 priority)
     }
 }
 
+void sACNSentUniverse::setPreview(bool preview)
+{
+    if (m_preview == preview) return;
+    m_preview = preview;
+    if (!m_isSending) return; // applied by the next startSending()
+
+    CStreamServer::getInstance()->OptionsPreviewData(m_handle, preview);
+    CStreamServer::getInstance()->SetUniverseDirty(m_handle);
+    if (m_priorityActive)
+    {
+        CStreamServer::getInstance()->OptionsPreviewData(m_priorityHandle, preview);
+        CStreamServer::getInstance()->SetUniverseDirty(m_priorityHandle);
+    }
+}
+
 void sACNSentUniverse::setProtocolVersion(StreamingACNProtocolVersion version)
 {
     m_version = version;
@@ -386,7 +410,7 @@ void sACNSentUniverse::setUniverse(int universe)
     if (m_isSending)
     {
         stopSending();
-        startSending();
+        startSending(m_preview);
     }
 
     emit universeChange();
@@ -423,7 +447,7 @@ void sACNSentUniverse::setCID(CID cid)
     if (m_isSending)
     {
         stopSending();
-        startSending();
+        startSending(m_preview);
     }
 
     emit cidChange();
@@ -436,7 +460,7 @@ void sACNSentUniverse::setSlotCount(quint16 slotCount)
     if (m_isSending)
     {
         stopSending();
-        startSending();
+        startSending(m_preview);
     }
 
     emit slotCountChange();
@@ -449,7 +473,7 @@ void sACNSentUniverse::setSecurePassword(const QString & password)
     if (m_isSending)
     {
         stopSending();
-        startSending();
+        startSending(m_preview);
     }
 
     emit passwordChange();
@@ -913,7 +937,9 @@ void CStreamServer::DoDestruction(uint handle)
 //sets the preview_data bit of the options field
 void CStreamServer::OptionsPreviewData(uint handle, bool preview)
 {
-    SetPreviewData(m_multiverse[handle].psend, preview);
+    QMutexLocker locker(&m_writeMutex);
+    if (handle < m_multiverse.size() && m_multiverse[handle].psend)
+        SetPreviewData(m_multiverse[handle].psend, preview);
 }
 
 //sets the stream_terminated bit of the options field

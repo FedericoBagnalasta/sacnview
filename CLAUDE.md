@@ -6,13 +6,16 @@ Fork di `docsteer/sacnview`. Lavoro sul branch `feature/universe-sync-tx`. Docum
 - `src/sacn/sacnsender.*`: `CStreamServer` (thread `TickLoop`, unico socket TX) e `sACNSentUniverse` (una sorgente).
 - `src/sacn/sacnsynchronization.*`: pacchetti di sync TX/RX. `src/sacn/sacnlistener.*`: ricezione.
 - `src/ui/transmitwindow.*` + `ui/transmitwindow.ui`, `src/ui/multiuniverse.*`.
+- `src/models/mergeresultexport.*`: CSV del risultato del merge.
 - `docs/`: un file per funzione + `docs/storico-commit.md`; piano di lavoro in `docs/roadmap.md`.
 
 ## Regole da rispettare
 - Sync e Force Sync solo con E1.31 ratified e start code 0x00; altrove indirizzo 0 e bit 0.
 - Sync: un flusso per (indirizzo, destinazione) con `m_syncCid`, inviato dopo i dati sullo stesso socket.
 - Gruppi di sync: un gruppo parte solo quando tutti i suoi universi hanno superato l'intervallo minimo (`waitingSyncAddresses` nel `TickLoop`); su Windows il ciclo non dorme e i timer scadono a microsecondi di distanza.
-- Mai Stream_Terminated su un flusso 0xDD a trasmissione in corso (manda in perdita dati l'intera sorgente): usa `RemoveUniverse()`.
+- Mai Stream_Terminated su un flusso 0xDD a trasmissione in corso (manda in perdita dati l'intera sorgente): usa `RemoveUniverse()`. Eccezione voluta: `stopSending(false)` ("Stop (timeout)") ferma tutto senza Stream_Terminated.
+- Ricezione (`docs/ricevitore-di-riferimento.md`): LTP = ultimo cambio di livello per indirizzo, solo tra le sorgenti alla priorità più alta; nuova sorgente = cambio più recente; ordine = ordine di arrivo (`m_arrivalCounter`, `ltp_stamp`). Sync: non sincronizzata fino al primo sync del suo indirizzo; sync perso dopo 2,5 s: Force_Sync 0 trattiene, Force_Sync 1 esce; ogni uscita dal sync scarta i livelli trattenuti (`leaveSyncMode()`). Regole decise dal proprietario: non cambiarle senza chiedere.
+- `sACNListener::synchronize` va collegato sempre in coda (`Qt::QueuedConnection`): con indirizzo di sync = universo del listener una connessione diretta va in deadlock su `m_processMutex`.
 - Gli handle di `CStreamServer` vengono riusati: non usarli dopo lo stop.
 - Finestra Transmit: durante la trasmissione `setUniverseOptsEnabled()` disattiva i figli di `frSourceOpts` uno per uno; i controlli modificabili dal vivo vanno in `liveEditable`.
 - `moc`: nelle sezioni `slots` solo slot; `slots` è una macro, non usarla come nome.
@@ -21,7 +24,7 @@ Fork di `docsteer/sacnview`. Lavoro sul branch `feature/universe-sync-tx`. Docum
 - Solo Windows: non tentare build Linux o macOS. Nella CI (`.github/workflows/build.yml`) sono commentate.
 - Servono Qt 6 recente (la 6.4 fallisce sulle macro di traduzione) e i submodule `libs/blake2` e `themes/Qt-Frameless-Window-DarkStyle` (`tools/depot_tools` non serve).
 - Verifica di riferimento: la CI, job `build` (app + installer) e job `tests` (`ctest --preset windows-x64-debug-tests`). Dettagli in `docs/test-automatici.md`.
-- Ogni modifica al motore di trasmissione/ricezione va coperta da test in `tests/` (i test di pacchetti su loopback sono in `tests/test_sender_packets.cpp`).
+- Ogni modifica al motore di trasmissione/ricezione va coperta da test in `tests/` (i test di pacchetti su loopback sono in `tests/test_sender_packets.cpp`; quelli del ricevitore in `tests/test_receiver_merge.cpp`, con un listener non avviato alimentato da `processDatagram()`, senza socket).
 - I log della CI richiedono login: gli errori sono pubblicati come annotazioni, leggibili con `GET https://api.github.com/repos/FedericoBagnalasta/sacnview/check-runs/<id job>/annotations` (API pubblica, limite 60 richieste/ora senza token: non interrogarla più di una volta ogni 2 minuti).
 - Per iterare sulla CI senza sporcare il branch: push su un branch temporaneo (`git push -f origin HEAD:refs/heads/ci/<nome>`), poi un solo commit pulito su `feature/universe-sync-tx` e cancellazione del branch temporaneo.
 - Nei test: `setLevel(0, x)` sceglie l'overload con puntatore (crash); usare tipi espliciti.

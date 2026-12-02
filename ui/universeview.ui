@@ -226,6 +226,16 @@
            </property>
           </widget>
          </item>
+         <item row="8" column="0" colspan="3">
+          <widget class="QPushButton" name="btnExportMerge">
+           <property name="toolTip">
+            <string>Save the current merge result as CSV: per address the level, the winning priority, the winning source and the other sources, with the merge mode and the synchronization setting in use</string>
+           </property>
+           <property name="text">
+            <string>Export Merge Result...</string>
+           </property>
+          </widget>
+         </item>
          <item row="6" column="0" colspan="3">
           <widget class="QPushButton" name="btnLogWindow">
            <property name="sizePolicy">

@@ -92,6 +92,8 @@ private slots:
 
     void on_cbSync_toggled(bool checked);
     void on_btnForceSync_toggled(bool checked);
+    void on_btnStopTimeout_pressed();
+    void on_cbBlind_toggled(bool checked);
     void on_sbPriority_valueChanged(int value);
 
     void onConfigurePerChanPrioDlgFinished(int result);
