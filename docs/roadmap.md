@@ -327,7 +327,7 @@ R1). Restano:
    [test-automatici.md](test-automatici.md)), valutando la contesa con il thread di trasmissione.
 4. **Upstream**: R1 e R5.1 potrebbero interessare anche `docsteer/sacnview`; tenerle separate in
    commit puliti se si vuole proporle come pull request.
-5. **Casi LTP da confermare** (interpretazioni adottate in R1, vedi
-   [ricevitore-di-riferimento.md](ricevitore-di-riferimento.md)): un cambio di priorità o un
-   indirizzo che passa da priorità 0 a una priorità valida (0xDD) non conta come cambio di
-   livello; una sorgente che torna dopo la perdita conta come nuova.
+5. **Scelte arbitrarie del ricevitore di riferimento**: elenco in
+   [scelte-implementative.md](scelte-implementative.md), sezione "Da rivedere" (per esempio: perdita
+   della sorgente a 3,5 s invece di 2,5 s, Preview nel merge, cambio di priorità che non conta come
+   cambio LTP).

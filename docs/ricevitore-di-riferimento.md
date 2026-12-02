@@ -55,23 +55,15 @@ Il merge resta in due passaggi, indirizzo per indirizzo:
 - A **ogni passaggio da sincronizzata a non sincronizzata** i livelli non ancora applicati vengono
   scartati.
 
-## Interpretazioni adottate (da confermare)
+## Scelte e interpretazioni
 
-- **Timeout con Force_Synchronization 0**: è il timeout di perdita dati della sorgente (nessun
-  pacchetto per 2,5 s più l'hold-last-look di sACNView), dopo il quale la sorgente è persa come
-  sempre.
-- **Ordine dei cambi**: è l'ordine di arrivo dei pacchetti, non l'istante di applicazione. Con il
-  sync, i livelli applicati da uno stesso pacchetto di sync mantengono l'ordine di arrivo dei loro
-  pacchetti dati.
-- Un **cambio di priorità**, o un indirizzo che passa da priorità 0 a una priorità valida (0xDD),
-  **non** è un cambio di livello. Una sorgente che **torna** dopo la perdita conta come nuova.
-- Altri casi in cui la sorgente esce dal sync scartando i livelli trattenuti: i suoi dati non
-  portano più un indirizzo di sync, portano un indirizzo diverso (sincronizzata di nuovo solo
-  con un sync del nuovo indirizzo), arriva Stream_Terminated sui dati 0x00, la sorgente va in
-  timeout, l'opzione viene spenta.
-- Il sync vale solo per i dati 0x00: le priorità per indirizzo (0xDD) si applicano all'arrivo.
-- Si accetta il sync da qualunque CID, purché sull'indirizzo giusto (sACNView in trasmissione
-  usa un CID dedicato per il sync).
+Tutte le scelte, con l'origine (decisa, confermata, arbitraria, ereditata dall'upstream) e il punto
+del codice dove cambiarle, sono in [scelte-implementative.md](scelte-implementative.md). Confermate
+dal proprietario il 2 dicembre 2026: il timeout con Force_Synchronization 0 è quello dei dati
+della sorgente, che la cancella; un cambio LTP è una differenza di valore tra un pacchetto della
+sorgente e il precedente; una sorgente che torna dopo la perdita è nuova. Restano da confermare le
+scelte arbitrarie elencate in fondo a quel documento (per esempio: un cambio di priorità provoca il
+ricalcolo ma non è un cambio LTP).
 
 ## Come funziona
 

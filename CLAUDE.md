@@ -7,7 +7,7 @@ Fork di `docsteer/sacnview`. Lavoro sul branch `feature/universe-sync-tx`. Docum
 - `src/sacn/sacnsynchronization.*`: pacchetti di sync TX/RX. `src/sacn/sacnlistener.*`: ricezione.
 - `src/ui/transmitwindow.*` + `ui/transmitwindow.ui`, `src/ui/multiuniverse.*`.
 - `src/models/mergeresultexport.*`: CSV del risultato del merge.
-- `docs/`: un file per funzione + `docs/storico-commit.md`; piano di lavoro in `docs/roadmap.md`.
+- `docs/`: un file per funzione + `docs/storico-commit.md`; piano di lavoro in `docs/roadmap.md`; scelte del ricevitore di riferimento (decise, confermate, arbitrarie, ereditate) in `docs/scelte-implementative.md`: aggiornarlo quando una scelta cambia o viene confermata.
 
 ## Regole da rispettare
 - Sync e Force Sync solo con E1.31 ratified e start code 0x00; altrove indirizzo 0 e bit 0.
