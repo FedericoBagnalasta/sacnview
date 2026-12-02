@@ -974,6 +974,16 @@ Leaving synchronized operation discards the levels not yet applied.</string>
           </layout>
          </widget>
         </item>
+        <item row="7" column="0" colspan="2">
+         <widget class="QCheckBox" name="cbAdvancedTestMode">
+          <property name="text">
+           <string>Advanced test mode (fault injection tools)</string>
+          </property>
+          <property name="toolTip">
+           <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Shows the tools that make sources and synchronization misbehave on purpose, to test receivers. Their packets do not comply with E1.31: do not use them on a live show&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
+          </property>
+         </widget>
+        </item>
         <item row="6" column="0" colspan="2">
          <widget class="QGroupBox" name="gbPathwayTx">
           <property name="title">

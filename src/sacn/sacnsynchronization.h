@@ -38,7 +38,12 @@ public:
         const QHostAddress & destination = QHostAddress());
     ~sACNSynchronizationTX();
 
-    void sendSynchronizationPacket();
+    // newSequence false: the same packet again, with the same sequence number (a duplicate)
+    void sendSynchronizationPacket(bool newSequence = true);
+    // Fault injection: the next packet jumps the sequence number by count + 1
+    void skipSequence(quint8 count);
+    const CID & cid() const { return m_cid; }
+    const QHostAddress & destination() const { return m_destination; }
     tsyncAddress syncAddress() const { return m_syncAddress; }
 
 signals:
@@ -61,6 +66,7 @@ private:
     tsyncAddress m_syncAddress;
     QHostAddress m_destination;
     quint8 m_sequence = 0;
+    bool m_neverSent = true;
 };
 
 class sACNSynchronizationRX : public QObject

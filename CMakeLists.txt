@@ -56,6 +56,7 @@ set(SACNVIEW_HEADERS
     src/ui/newversiondialog.h
     src/ui/universeview.h
     src/sacn/sacnsynchronization.h
+    src/sacn/sacnsyncmaster.h
     src/models/sacnsynclistmodel.h
     src/sacn/ACNShare/CID.h
     src/sacn/ACNShare/defpack.h
@@ -101,6 +102,7 @@ set(SACNVIEW_HEADERS
     src/scenario/scenario.h
     src/scenario/scenariorunner.h
     src/ui/scenariowindow.h
+    src/ui/syncfaultwindow.h
     src/widgets/glscopewidget.h
     src/widgets/steppedspinbox.h
     src/widgets/checkableheader.h
@@ -126,6 +128,7 @@ set(SACNVIEW_SOURCES
     src/sacn/sacnsender.cpp
     src/sacn/sacnsocket.cpp
     src/sacn/sacnsynchronization.cpp
+    src/sacn/sacnsyncmaster.cpp
     src/sacn/securesacn.cpp
     src/sacn/streamcommon.cpp
     src/sacn/streamingacn.cpp
@@ -165,6 +168,7 @@ set(SACNVIEW_SOURCES
     src/scenario/scenario.cpp
     src/scenario/scenariorunner.cpp
     src/ui/scenariowindow.cpp
+    src/ui/syncfaultwindow.cpp
     src/widgets/checkableheader.cpp
     src/models/sacnlistenermodel.cpp
     src/delegates/resettablecounterdelegate.cpp

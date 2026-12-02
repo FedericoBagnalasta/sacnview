@@ -34,7 +34,7 @@
   `CStreamServer` crei il suo socket.
 - Durante l'attesa il test elabora gli eventi Qt (serve al timer dell'handover PAP) e registra
   l'orario di arrivo di ogni pacchetto.
-- Universi diversi per ogni test (3101-3410) e filtri per CID, così i pacchetti di
+- Universi diversi per ogni test (3101-3509) e filtri per CID, così i pacchetti di
   Stream_Terminated di un test non disturbano il successivo.
 
 | Test | Cosa verifica |
@@ -54,6 +54,7 @@
 | `StopWithoutTerminateIsSilent` | Fase 1, stop senza Stream_Terminated: dopo lo stop nessun pacchetto 0x00 né 0xDD, nessuno con Stream_Terminated ([fault-injection.md](fault-injection.md)) |
 | `PreviewChangesWhileSending` | Fase 1: il bit Preview_Data cambia subito su 0x00 e 0xDD durante la trasmissione, senza riavvio |
 | `StopTerminatesAtOnce` | Fase 2: lo stop normale manda i 3 Stream_Terminated su 0x00 subito, non al keep-alive successivo ([fault-injection.md](fault-injection.md)) |
+| `SyncSuspendStopsSyncKeepsData`, `SyncEveryNthDataFrame`, `SyncOwnRate`, `SyncDelayAfterData`, `SyncBeforeData`, `SyncDuplicate`, `SyncSequenceJump`, `SyncWithSourceCid`, `SyncMasterStandalone` | Fase 3a, fault injection sul sync (universi 3501-3509): sospensione, frequenza, ritardo, ordine, duplicati, salto di sequenza, CID della sorgente, sync master ([fault-injection-sync.md](fault-injection-sync.md)) |
 
 **Test del ricevitore** (fase 1, `tests/test_receiver_merge.cpp`): 23 test del merge HTP/LTP, della
 comparsa e perdita delle sorgenti (Preview, Stream_Terminated, timeout), del
@@ -61,10 +62,10 @@ sync applicato in ricezione e dell'esportazione CSV. Non usano la rete: il liste
 avviato e riceve datagrammi costruiti nel test tramite `processDatagram()`. Elenco e dettagli in
 [ricevitore-di-riferimento.md](ricevitore-di-riferimento.md).
 
-**Test degli scenari** (fase 2, `tests/test_scenario.cpp`): 3 test del formato JSON e 3 esecuzioni
+**Test degli scenari** (fasi 2 e 3a, `tests/test_scenario.cpp`): 4 test del formato JSON e 4 esecuzioni
 su loopback (sorgenti vere in unicast verso `127.0.0.3`, listener alimentati da un socket UDP),
-tra cui il criterio di accettazione di R2: l'esempio passa in LTP 10 volte di seguito (circa 72 s)
-e fallisce in HTP. Il socket su `127.0.0.3:5568` può subire gli stessi furti di datagrammi dei test
+tra cui i criteri di accettazione di R2 (l'esempio passa in LTP 10 volte di seguito, circa 72 s,
+e fallisce in HTP) e di R3 (sync sospeso con Force_Sync 0 e 1). Il socket su `127.0.0.3:5568` può subire gli stessi furti di datagrammi dei test
 di pacchetti se un altro programma riceve sACN in unicast. Dettagli in [scenari.md](scenari.md).
 
 Le tolleranze sui tempi sono ampie (centinaia di ms) perché i runner della CI hanno tempi
@@ -78,10 +79,14 @@ sono multipli di 1 s, per non coincidere con l'intervallo dello 0xDD. Le prime e
 fallivano proprio per questo, su un solo pacchetto.
 
 ## Esito
+Tutti i test passano in CI (GitHub Actions, `windows-2022`, Qt 6.8.3, MSVC 2022, Debug): 24 test
+di pacchetti, 23 del ricevitore, 8 degli scenari e gli 8 dell'upstream. Lo step dei test dura
+circa 206 s (175 s prima della fase 3a, 86 s prima della fase 2, 65 s prima della fase 1): circa
+72 s sono le 10 esecuzioni del criterio di accettazione di R2.
 
-Tutti i test passano in CI (GitHub Actions, `windows-2022`, Qt 6.8.3, MSVC 2022, Debug): 15 test
-di pacchetti, 23 del ricevitore, 6 degli scenari e gli 8 dell'upstream. Lo step dei test dura
-circa 175 s (86 s prima della fase 2, 65 s prima della fase 1): circa 72 s sono le 10 esecuzioni
+Nella prima esecuzione della fase 3a `SyncSequenceJump` falliva per un errore del test: il salto
+cadeva sul primo sync analizzato, senza un sync precedente con cui confrontarlo. Ora il test
+confronta tutti i sync catturati, a partire da quelli dell'avvio.
 del criterio di accettazione di R2.
 
 ## Osservazioni sul codice emerse dai test

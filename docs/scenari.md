@@ -85,6 +85,9 @@ Le Preferenze di ricezione vengono impostate all'avvio e ripristinate alla fine.
 | `sync` | `source`, `address` | indirizzo di sync (0 = nessuno) |
 | `forceSync` | `source`, `value` | bit Force_Synchronization |
 | `preview` | `source`, `value` | bit Preview_Data |
+| `syncFault` | `address`, `suspended`, `everyN`, `rate`, `delay`, `beforeData`, `duplicate`, `sourceCid` (senza `source`) | guasti del sync trasmesso per l'indirizzo; le chiavi assenti valgono "nessun guasto" (fase 3a, [fault-injection-sync.md](fault-injection-sync.md)) |
+| `syncSkip` | `address`, `value` 1-255 | salto di sequenza del prossimo sync dell'indirizzo |
+| `syncMaster` | `address`, `rate` (Hz, 0 = stop), `unicast` | sync master autonomo dello scenario |
 
 **`expect`**: `universe`, `range`/`address`, `value` (0-255, oppure `null` = nessuna sorgente) e,
 facoltativo, `source`: la sorgente che deve vincere. Il controllo legge il risultato del merge
@@ -120,7 +123,7 @@ all'istante `t` e passa se **tutti** gli indirizzi corrispondono.
 - un socket UDP legato lì passa ogni datagramma al listener del suo universo con
   `processDatagram()`;
 - i listener non sono avviati: un timer fa quello che fa il timer di background (scadenza delle
-  sorgenti, merge), e il campionamento viene chiuso subito, come dopo il preroll.
+  sorgenti, merge, perdita del sync), e il campionamento viene chiuso subito, come dopo il preroll.
 
 | Test | Cosa verifica |
 |---|---|
@@ -130,6 +133,8 @@ all'istante `t` e passa se **tutti** gli indirizzi corrispondono.
 | `ScenarioRun.LtpExamplePassesTenRuns` | criterio di accettazione di R2: l'esempio passa in LTP 10 volte di seguito; ritardo di ogni passo sotto i 100 ms |
 | `ScenarioRun.LtpExampleFailsInHtp` | lo stesso scenario fallisce in HTP sul primo controllo (vince A con 200); Preferenze ripristinate |
 | `ScenarioRun.PriorityPreviewAndStopActions` | priorità, preview e stop arrivano al ricevitore e cambiano il vincitore |
+| `ScenarioFormat.SyncFaultActions` | fase 3a: lettura, scrittura ed errori di `syncFault`, `syncSkip`, `syncMaster` |
+| `ScenarioRun.SyncSuspendedForceSyncZeroAndOne` | fase 3a, criterio di accettazione di R3: sync sospeso, Force_Sync 1 esce dal sync alla perdita, Force_Sync 0 trattiene fino al ritorno del sync; guasti tolti alla fine |
 
 ## Limiti
 
@@ -141,6 +146,6 @@ all'istante `t` e passa se **tutti** gli indirizzi corrispondono.
 - Non c'è ancora il salvataggio della configurazione delle finestre Transmit come scenario (R2.4).
 - I test usano l'unicast su loopback. Con il multicast sulla stessa macchina conta l'interfaccia
   scelta nelle Preferenze, come per la Universe View.
-- Le azioni di fault injection di R3 (sospensione del sync) non esistono ancora.
+- Alla fine di ogni esecuzione il runner toglie i guasti del sync che ha impostato e ferma i suoi sync master. Le azioni di fault injection di R4 e R5 arriveranno con le fasi 3b e 3c.
 - Le scelte arbitrarie sono in [scelte-implementative.md](scelte-implementative.md), sezione
   "Scenari".

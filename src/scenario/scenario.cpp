@@ -40,6 +40,9 @@ namespace
             case ScenarioStep::Type::Sync: return QStringLiteral("sync");
             case ScenarioStep::Type::ForceSync: return QStringLiteral("forceSync");
             case ScenarioStep::Type::Preview: return QStringLiteral("preview");
+            case ScenarioStep::Type::SyncFault: return QStringLiteral("syncFault");
+            case ScenarioStep::Type::SyncSkip: return QStringLiteral("syncSkip");
+            case ScenarioStep::Type::SyncMaster: return QStringLiteral("syncMaster");
             case ScenarioStep::Type::Expect: return QStringLiteral("expect");
         }
         return {};
@@ -94,6 +97,27 @@ namespace
                 return def;
             }
             return static_cast<int>(d);
+        }
+
+        double number(const QJsonObject & o, const QString & key, const QString & where, double min, double max, double def, bool required = false)
+        {
+            if (!o.contains(key))
+            {
+                if (required) fail(where, QStringLiteral("\"%1\" is missing").arg(key));
+                return def;
+            }
+            if (!o.value(key).isDouble())
+            {
+                fail(where, QStringLiteral("\"%1\" must be a number").arg(key));
+                return def;
+            }
+            const double d = o.value(key).toDouble();
+            if (d < min || d > max)
+            {
+                fail(where, QStringLiteral("\"%1\" must be between %2 and %3").arg(key).arg(min).arg(max));
+                return def;
+            }
+            return d;
         }
 
         bool boolean(const QJsonObject & o, const QString & key, const QString & where, bool def, bool required = false)
@@ -187,6 +211,26 @@ QString ScenarioStep::describe() const
         case Type::Sync: return QStringLiteral("sync %1 = %2").arg(who).arg(syncAddress);
         case Type::ForceSync: return QStringLiteral("forceSync %1 = %2").arg(who, flag ? QStringLiteral("on") : QStringLiteral("off"));
         case Type::Preview: return QStringLiteral("preview %1 = %2").arg(who, flag ? QStringLiteral("on") : QStringLiteral("off"));
+        case Type::SyncFault:
+        {
+            const CStreamServer::SyncFault & f = syncFault;
+            QStringList parts;
+            if (f.suspended) parts << QStringLiteral("suspended");
+            if (f.everyN > 1) parts << QStringLiteral("1 every %1").arg(f.everyN);
+            if (f.rateHz > 0) parts << QStringLiteral("rate %1 Hz").arg(f.rateHz);
+            if (f.delayMs > 0) parts << QStringLiteral("delay %1 ms").arg(f.delayMs);
+            if (f.beforeData) parts << QStringLiteral("before data");
+            if (f.duplicate) parts << QStringLiteral("duplicate");
+            if (f.sourceCid) parts << QStringLiteral("source CID");
+            return QStringLiteral("syncFault %1: %2").arg(syncAddress).arg(parts.isEmpty() ? QStringLiteral("none") : parts.join(QStringLiteral(", ")));
+        }
+        case Type::SyncSkip: return QStringLiteral("syncSkip %1 by %2").arg(syncAddress).arg(value);
+        case Type::SyncMaster:
+            return rate > 0 ? QStringLiteral("syncMaster %1 at %2 Hz%3")
+                                  .arg(syncAddress)
+                                  .arg(rate)
+                                  .arg(destination.isNull() ? QString() : QStringLiteral(" to %1").arg(destination.toString()))
+                            : QStringLiteral("syncMaster %1 stop").arg(syncAddress);
         case Type::Expect:
         {
             QString s = QStringLiteral("expect U%1 [%2] = %3")
@@ -372,7 +416,7 @@ bool Scenario::fromJson(const QByteArray & json, Scenario & scenario, QString & 
         }
 
         const QString action = r.string(o, QStringLiteral("do"), where);
-        const QStringList actions = {"start", "stop", "levels", "priority", "pap", "priorityMode", "sync", "forceSync", "preview"};
+        const QStringList actions = {"start", "stop", "levels", "priority", "pap", "priorityMode", "sync", "forceSync", "preview", "syncFault", "syncSkip", "syncMaster"};
         const int actionIndex = static_cast<int>(actions.indexOf(action));
         if (actionIndex < 0)
         {
@@ -381,16 +425,20 @@ bool Scenario::fromJson(const QByteArray & json, Scenario & scenario, QString & 
         }
         step.type = static_cast<ScenarioStep::Type>(actionIndex);
 
-        // "source": "A" or ["A", "B"]
-        const QJsonValue who = o.value(QStringLiteral("source"));
-        if (who.isString())
-            step.sources << who.toString();
-        else if (who.isArray())
-            for (const auto & v : who.toArray()) step.sources << v.toString();
-        if (step.sources.isEmpty() || step.sources.contains(QString()))
-            r.fail(where, QStringLiteral("\"source\" must be a source id or a list of ids"));
-        for (const auto & id : step.sources)
-            if (!id.isEmpty() && scenario.sourceIndex(id) < 0) r.fail(where, QStringLiteral("unknown source \"%1\"").arg(id));
+        // "source": "A" or ["A", "B"]; the sync fault injection actions apply to a sync address
+        const bool needsSource = step.type < ScenarioStep::Type::SyncFault;
+        if (needsSource)
+        {
+            const QJsonValue who = o.value(QStringLiteral("source"));
+            if (who.isString())
+                step.sources << who.toString();
+            else if (who.isArray())
+                for (const auto & v : who.toArray()) step.sources << v.toString();
+            if (step.sources.isEmpty() || step.sources.contains(QString()))
+                r.fail(where, QStringLiteral("\"source\" must be a source id or a list of ids"));
+            for (const auto & id : step.sources)
+                if (!id.isEmpty() && scenario.sourceIndex(id) < 0) r.fail(where, QStringLiteral("unknown source \"%1\"").arg(id));
+        }
 
         switch (step.type)
         {
@@ -426,6 +474,40 @@ bool Scenario::fromJson(const QByteArray & json, Scenario & scenario, QString & 
                 r.checkKeys(o, where, {"t", "do", "source", "value"});
                 step.flag = r.boolean(o, QStringLiteral("value"), where, false, true);
                 break;
+            case ScenarioStep::Type::SyncFault:
+            {
+                r.checkKeys(o, where, {"t", "do", "address", "suspended", "everyN", "rate", "delay", "beforeData", "duplicate", "sourceCid"});
+                step.syncAddress = static_cast<quint16>(r.integer(o, QStringLiteral("address"), where, 1, kMaxUniverse, 1, true));
+                CStreamServer::SyncFault & f = step.syncFault;
+                f.suspended = r.boolean(o, QStringLiteral("suspended"), where, false);
+                f.everyN = r.integer(o, QStringLiteral("everyN"), where, 1, 1000, 1);
+                f.rateHz = static_cast<float>(r.number(o, QStringLiteral("rate"), where, 0, 1000, 0));
+                f.delayMs = r.integer(o, QStringLiteral("delay"), where, 0, 5000, 0);
+                f.beforeData = r.boolean(o, QStringLiteral("beforeData"), where, false);
+                f.duplicate = r.boolean(o, QStringLiteral("duplicate"), where, false);
+                f.sourceCid = r.boolean(o, QStringLiteral("sourceCid"), where, false);
+                break;
+            }
+            case ScenarioStep::Type::SyncSkip:
+                r.checkKeys(o, where, {"t", "do", "address", "value"});
+                step.syncAddress = static_cast<quint16>(r.integer(o, QStringLiteral("address"), where, 1, kMaxUniverse, 1, true));
+                step.value = r.integer(o, QStringLiteral("value"), where, 1, 255, 1, true);
+                break;
+            case ScenarioStep::Type::SyncMaster:
+            {
+                r.checkKeys(o, where, {"t", "do", "address", "rate", "unicast"});
+                step.syncAddress = static_cast<quint16>(r.integer(o, QStringLiteral("address"), where, 1, kMaxUniverse, 1, true));
+                step.rate = r.number(o, QStringLiteral("rate"), where, 0, 1000, 0, true);
+                if (step.rate > 0 && step.rate < 0.1) r.fail(where, QStringLiteral("\"rate\" must be 0 (stop) or at least 0.1"));
+                const QString unicast = r.string(o, QStringLiteral("unicast"), where);
+                if (!unicast.isEmpty())
+                {
+                    step.destination = QHostAddress(unicast);
+                    if (step.destination.isNull() || step.destination.protocol() != QAbstractSocket::IPv4Protocol)
+                        r.fail(where, QStringLiteral("\"unicast\" must be an IPv4 address"));
+                }
+                break;
+            }
             case ScenarioStep::Type::Expect: break;
         }
         scenario.steps.push_back(step);
@@ -508,9 +590,10 @@ QByteArray Scenario::toJson() const
         else
         {
             o.insert(QStringLiteral("do"), typeName(step.type));
-            o.insert(
-                QStringLiteral("source"),
-                step.sources.size() == 1 ? QJsonValue(step.sources.first()) : QJsonValue(QJsonArray::fromStringList(step.sources)));
+            if (!step.sources.isEmpty())
+                o.insert(
+                    QStringLiteral("source"),
+                    step.sources.size() == 1 ? QJsonValue(step.sources.first()) : QJsonValue(QJsonArray::fromStringList(step.sources)));
             switch (step.type)
             {
                 case ScenarioStep::Type::Stop:
@@ -526,6 +609,28 @@ QByteArray Scenario::toJson() const
                 case ScenarioStep::Type::Sync: o.insert(QStringLiteral("address"), step.syncAddress); break;
                 case ScenarioStep::Type::ForceSync:
                 case ScenarioStep::Type::Preview: o.insert(QStringLiteral("value"), step.flag); break;
+                case ScenarioStep::Type::SyncFault:
+                {
+                    const CStreamServer::SyncFault & f = step.syncFault;
+                    o.insert(QStringLiteral("address"), step.syncAddress);
+                    if (f.suspended) o.insert(QStringLiteral("suspended"), true);
+                    if (f.everyN > 1) o.insert(QStringLiteral("everyN"), f.everyN);
+                    if (f.rateHz > 0) o.insert(QStringLiteral("rate"), static_cast<double>(f.rateHz));
+                    if (f.delayMs > 0) o.insert(QStringLiteral("delay"), f.delayMs);
+                    if (f.beforeData) o.insert(QStringLiteral("beforeData"), true);
+                    if (f.duplicate) o.insert(QStringLiteral("duplicate"), true);
+                    if (f.sourceCid) o.insert(QStringLiteral("sourceCid"), true);
+                    break;
+                }
+                case ScenarioStep::Type::SyncSkip:
+                    o.insert(QStringLiteral("address"), step.syncAddress);
+                    o.insert(QStringLiteral("value"), step.value);
+                    break;
+                case ScenarioStep::Type::SyncMaster:
+                    o.insert(QStringLiteral("address"), step.syncAddress);
+                    o.insert(QStringLiteral("rate"), step.rate);
+                    if (!step.destination.isNull()) o.insert(QStringLiteral("unicast"), step.destination.toString());
+                    break;
                 default: break;
             }
         }

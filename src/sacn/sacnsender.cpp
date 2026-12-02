@@ -635,6 +635,22 @@ void CStreamServer::TickLoop()
         // Sync packets to send after all the data of this tick
         std::set<syncKey> pendingSync;
 
+        // Fault injection R3.5: sync before the data of the tick (counted for everyN here)
+        std::set<quint16> syncSentBefore;
+        {
+            std::set<syncKey> beforeKeys;
+            for (const auto address : firingSyncAddresses)
+            {
+                const SyncFault & fault = syncFaultOf(address);
+                if (!fault.beforeData || fault.suspended || fault.rateHz > 0) continue;
+                syncSentBefore.insert(address);
+                if (++m_syncFireCount[address] % static_cast<unsigned int>(std::max(1, fault.everyN)) != 0) continue;
+                const auto keys = syncKeysOf(address);
+                beforeKeys.insert(keys.begin(), keys.end());
+            }
+            sendSynchronization(beforeKeys);
+        }
+
         for (auto it = m_multiverse.begin(); it != m_multiverse.end(); ++it)
         {
             //Too soon to send?
@@ -692,8 +708,7 @@ void CStreamServer::TickLoop()
                 // Unicast data -> unicast sync to the same receiver; multicast -> sync universe multicast group
                 if (it->sync_address != NOT_SYNCHRONIZED_VALUE)
                 {
-                    const QString syncDest = it->sendaddr.isMulticast() ? QString() : it->sendaddr.toString();
-                    pendingSync.insert(syncKey(it->sync_address, syncDest));
+                    pendingSync.insert(syncKeyOf(*it));
                 }
 
                 //Finally, set the timing/dirtiness for the next interval
@@ -703,8 +718,57 @@ void CStreamServer::TickLoop()
             }
         }
 
-        // Pass 2: sync packets go out only after every data packet of the tick
-        sendSynchronization(pendingSync);
+        // Pass 2: sync packets go out only after every data packet of the tick, with the fault
+        // injection of their sync address (roadmap R3)
+        {
+            std::set<syncKey> now;
+            std::set<quint16> counted;
+            for (const auto & key : pendingSync)
+            {
+                const quint16 address = std::get<0>(key);
+                const SyncFault & fault = syncFaultOf(address);
+                if (fault.suspended || fault.rateHz > 0 || syncSentBefore.count(address)) continue;
+                // everyN: counted once per tick and address, whatever the number of streams
+                if (counted.insert(address).second) ++m_syncFireCount[address];
+                if (m_syncFireCount[address] % static_cast<unsigned int>(std::max(1, fault.everyN)) != 0) continue;
+                if (fault.delayMs > 0)
+                {
+                    ttimer due;
+                    due.SetInterval(std::chrono::milliseconds(fault.delayMs));
+                    m_delayedSync.emplace_back(due, key);
+                }
+                else
+                    now.insert(key);
+            }
+            sendSynchronization(now);
+
+            // R3.4: delayed sync packets now due
+            std::set<syncKey> due;
+            for (auto d = m_delayedSync.begin(); d != m_delayedSync.end();)
+            {
+                if (d->first.Expired())
+                {
+                    due.insert(d->second);
+                    d = m_delayedSync.erase(d);
+                }
+                else
+                    ++d;
+            }
+            sendSynchronization(due);
+
+            // R3.3: sync at its own rate, independent of the data
+            std::set<syncKey> rated;
+            for (const auto & [address, fault] : m_syncFaults)
+            {
+                if (fault.rateHz <= 0 || fault.suspended) continue;
+                ttimer & timer = m_syncRateTimers[address];
+                if (!timer.Expired()) continue;
+                timer.Reset();
+                const auto keys = syncKeysOf(address);
+                rated.insert(keys.begin(), keys.end());
+            }
+            sendSynchronization(rated);
+        }
     } // Loop
 
     qDebug() << "sACNSender" << QThread::currentThreadId() << ": Stopping";
@@ -1014,23 +1078,122 @@ void CStreamServer::applyForceSync(universe & u)
 // data socket so that on the wire they follow the data packets of the same tick.
 // Every packet carries the server synchronization CID, not the CID of a data source.
 // Called from TickLoop with m_writeMutex held.
-void CStreamServer::sendSynchronization(const std::set<syncKey> & keys)
+CStreamServer::syncKey CStreamServer::syncKeyOf(const universe & u) const
 {
+    // Unicast data -> unicast sync to the same receiver; multicast -> sync universe multicast group
+    const QString dest = u.sendaddr.isMulticast() ? QString() : u.sendaddr.toString();
+    const QString cid = syncFaultOf(u.sync_address).sourceCid ? CID::CIDIntoQString(u.cid) : QString();
+    return syncKey(u.sync_address, dest, cid);
+}
+
+std::set<CStreamServer::syncKey> CStreamServer::syncKeysOf(quint16 syncAddress) const
+{
+    std::set<syncKey> keys;
+    for (const auto & u : m_multiverse)
+        if (u.psend && u.sync_address == syncAddress) keys.insert(syncKeyOf(u));
+    return keys;
+}
+
+const CStreamServer::SyncFault & CStreamServer::syncFaultOf(quint16 syncAddress) const
+{
+    static const SyncFault none;
+    const auto it = m_syncFaults.find(syncAddress);
+    return it == m_syncFaults.end() ? none : it->second;
+}
+
+void CStreamServer::sendSynchronization(const std::set<syncKey> & keys, bool duplicateAllowed)
+{
+    std::set<quint16> skipped;
     for (const auto & key : keys)
     {
+        const quint16 address = std::get<0>(key);
         auto it = m_syncSenders.find(key);
         if (it == m_syncSenders.end())
         {
-            const QString & dest = key.second;
-            auto * syncSender = new sACNSynchronizationTX(
-                m_syncCid,
-                key.first,
-                m_sendsock,
-                dest.isEmpty() ? QHostAddress() : QHostAddress(dest));
+            // Dedicated CID, or the CID of the source (fault injection R3.6)
+            CID cid = m_syncCid;
+            const QString & cidString = std::get<2>(key);
+            if (!cidString.isEmpty())
+            {
+                const auto u = std::find_if(m_multiverse.begin(), m_multiverse.end(), [&](const universe & v) {
+                    return v.psend && CID::CIDIntoQString(v.cid) == cidString;
+                });
+                if (u == m_multiverse.end()) continue; // the source is gone
+                cid = u->cid;
+            }
+            const QString & dest = std::get<1>(key);
+            auto * syncSender = new sACNSynchronizationTX(cid, address, m_sendsock, dest.isEmpty() ? QHostAddress() : QHostAddress(dest));
             it = m_syncSenders.emplace(key, syncSender).first;
         }
+
+        // R3.5: sequence jump, once per stream of the address
+        const auto skip = m_syncSkip.find(address);
+        if (skip != m_syncSkip.end())
+        {
+            it->second->skipSequence(skip->second);
+            skipped.insert(address);
+        }
+
         it->second->sendSynchronizationPacket();
+        if (duplicateAllowed && syncFaultOf(address).duplicate) it->second->sendSynchronizationPacket(false);
     }
+    for (const auto address : skipped) m_syncSkip.erase(address);
+}
+
+void CStreamServer::setSyncFault(quint16 syncAddress, const SyncFault & fault)
+{
+    QMutexLocker locker(&m_writeMutex);
+    SyncFault f = fault;
+    f.everyN = std::max(1, f.everyN);
+    f.delayMs = std::max(0, f.delayMs);
+    if (f.rateHz < 0) f.rateHz = 0;
+
+    // Pending delayed packets of the address are dropped, counters restart
+    m_delayedSync.erase(
+        std::remove_if(m_delayedSync.begin(), m_delayedSync.end(), [&](const auto & d) { return std::get<0>(d.second) == syncAddress; }),
+        m_delayedSync.end());
+    m_syncFireCount.erase(syncAddress);
+    m_syncRateTimers.erase(syncAddress);
+
+    if (f.isDefault())
+    {
+        m_syncFaults.erase(syncAddress);
+        return;
+    }
+    m_syncFaults[syncAddress] = f;
+    if (f.rateHz > 0)
+    {
+        ttimer & timer = m_syncRateTimers[syncAddress];
+        timer.SetInterval(std::chrono::nanoseconds(static_cast<qint64>(1e9 / f.rateHz)));
+    }
+}
+
+CStreamServer::SyncFault CStreamServer::syncFault(quint16 syncAddress)
+{
+    QMutexLocker locker(&m_writeMutex);
+    return syncFaultOf(syncAddress);
+}
+
+std::map<quint16, CStreamServer::SyncFault> CStreamServer::syncFaults()
+{
+    QMutexLocker locker(&m_writeMutex);
+    return m_syncFaults;
+}
+
+void CStreamServer::clearSyncFaults()
+{
+    QMutexLocker locker(&m_writeMutex);
+    m_syncFaults.clear();
+    m_syncSkip.clear();
+    m_syncFireCount.clear();
+    m_syncRateTimers.clear();
+    m_delayedSync.clear();
+}
+
+void CStreamServer::skipSyncSequence(quint16 syncAddress, quint8 count)
+{
+    QMutexLocker locker(&m_writeMutex);
+    m_syncSkip[syncAddress] = count;
 }
 
 void CStreamServer::setSecurePassword(uint handle, const QString & password)

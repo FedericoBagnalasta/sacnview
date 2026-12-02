@@ -404,6 +404,36 @@ public:
 
     //sets the stream_terminated bit of the options field
     virtual void OptionsStreamTerminated(uint handle, bool terminated);
+
+    // Fault injection on Universe Synchronization (roadmap R3, docs/fault-injection-sync.md).
+    // Applies to every sync stream of the address, whatever the sources. Default: no fault.
+    struct SyncFault
+    {
+        bool suspended = false; // R3.2: no sync packets, the data go on
+        int everyN = 1; // R3.3: one sync every N ticks in which the group sends data
+        float rateHz = 0; // R3.3: own rate (Hz), independent of the data; 0 = after the data
+        int delayMs = 0; // R3.4: delay between the data of the group and its sync
+        bool beforeData = false; // R3.5: sync sent before the data of the tick
+        bool duplicate = false; // R3.5: every sync packet sent twice, same sequence number
+        bool sourceCid = false; // R3.6: one stream per source, with the source CID
+
+        bool isDefault() const
+        {
+            return !suspended && everyN == 1 && rateHz <= 0 && delayMs == 0 && !beforeData && !duplicate && !sourceCid;
+        }
+        bool operator==(const SyncFault & o) const
+        {
+            return suspended == o.suspended && everyN == o.everyN && rateHz == o.rateHz && delayMs == o.delayMs
+                && beforeData == o.beforeData && duplicate == o.duplicate && sourceCid == o.sourceCid;
+        }
+    };
+    void setSyncFault(quint16 syncAddress, const SyncFault & fault);
+    SyncFault syncFault(quint16 syncAddress);
+    std::map<quint16, SyncFault> syncFaults();
+    void clearSyncFault(quint16 syncAddress) { setSyncFault(syncAddress, SyncFault()); }
+    void clearSyncFaults();
+    // R3.5: the next sync packet of every stream of the address jumps its sequence by count + 1
+    void skipSyncSequence(quint16 syncAddress, quint8 count);
 private slots:
     /**
    * @brief TickLoop - Handles transmission of sACN
@@ -492,10 +522,24 @@ private:
     // All the streams use m_syncCid, a CID dedicated to synchronization, so that the stream
     // identity never depends on which sources are currently transmitting.
     // Kept for the server lifetime so the sync sequence number never restarts.
-    typedef std::pair<quint16, QString> syncKey; // (sync address, unicast destination or empty for multicast)
+    // With the SyncFault::sourceCid fault injection there is one stream per source CID instead
+    // (third element: the source CID as a string, empty for the dedicated CID).
+    typedef std::tuple<quint16, QString, QString> syncKey; // (sync address, unicast destination or empty for multicast, CID)
     std::map<syncKey, sACNSynchronizationTX *> m_syncSenders;
     const CID m_syncCid;
-    void sendSynchronization(const std::set<syncKey> & keys);
+    // Sends one packet per key, applying the fault injection of each sync address
+    void sendSynchronization(const std::set<syncKey> & keys, bool duplicateAllowed = true);
+    // Keys (streams) of the universes currently synchronized to the address
+    std::set<syncKey> syncKeysOf(quint16 syncAddress) const;
+    syncKey syncKeyOf(const universe & u) const;
+
+    // Fault injection on Universe Synchronization (roadmap R3), per sync address
+    std::map<quint16, SyncFault> m_syncFaults;
+    std::map<quint16, quint8> m_syncSkip; // one-shot sequence jumps
+    std::map<quint16, unsigned int> m_syncFireCount; // for SyncFault::everyN
+    std::map<quint16, ttimer> m_syncRateTimers; // for SyncFault::rateHz
+    std::vector<std::pair<ttimer, syncKey>> m_delayedSync; // for SyncFault::delayMs (timer, stream)
+    const SyncFault & syncFaultOf(quint16 syncAddress) const;
 
     // Mutex for write protection of members
     QMutex m_writeMutex;

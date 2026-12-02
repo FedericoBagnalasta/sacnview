@@ -63,12 +63,13 @@ void sACNSynchronizationTX::createSynchronizationPacket()
     PackBUint16((quint8 *)m_pbuf.data() + SYNC_RESERVED, 0x00); // Reserved
 }
 
-void sACNSynchronizationTX::sendSynchronizationPacket()
+void sACNSynchronizationTX::sendSynchronizationPacket(bool newSequence)
 {
     QMutexLocker locker(&m_mutex);
 
     // Sequence
-    PackBUint8((quint8 *)m_pbuf.data() + SYNC_SEQ_NUM_ADDR, ++m_sequence);
+    if (newSequence || m_neverSent) PackBUint8((quint8 *)m_pbuf.data() + SYNC_SEQ_NUM_ADDR, ++m_sequence);
+    m_neverSent = false;
 
     // Send packet
     auto result = m_sendSock->writeDatagram(m_pbuf, m_destination, STREAM_IP_PORT);
@@ -76,6 +77,12 @@ void sACNSynchronizationTX::sendSynchronizationPacket()
     {
         qDebug() << "Error sending datagram : " << m_sendSock->errorString();
     }
+}
+
+void sACNSynchronizationTX::skipSequence(quint8 count)
+{
+    QMutexLocker locker(&m_mutex);
+    m_sequence = static_cast<quint8>(m_sequence + count);
 }
 
 sACNSynchronizationRX * sACNSynchronizationRX::m_instance = NULL;

@@ -16,6 +16,7 @@
 
 #include "sacnlistener.h"
 #include "sacnsender.h"
+#include "sacnsyncmaster.h"
 
 #include <algorithm>
 
@@ -202,6 +203,36 @@ void ScenarioRunner::execute(const ScenarioStep & step, int index)
     }
     else
     {
+        // Fault injection on the synchronization of an address (no source)
+        switch (step.type)
+        {
+            case ScenarioStep::Type::SyncFault:
+                CStreamServer::getInstance()->setSyncFault(step.syncAddress, step.syncFault);
+                m_syncFaultAddresses.insert(step.syncAddress);
+                break;
+            case ScenarioStep::Type::SyncSkip:
+                CStreamServer::getInstance()->skipSyncSequence(step.syncAddress, static_cast<quint8>(step.value));
+                break;
+            case ScenarioStep::Type::SyncMaster:
+            {
+                auto & master = m_syncMasters[step.syncAddress];
+                if (step.rate <= 0)
+                {
+                    if (master) master->stop();
+                    break;
+                }
+                if (!master)
+                {
+                    master = std::make_unique<sACNSyncMaster>();
+                    master->setAddress(step.syncAddress);
+                }
+                master->setDestination(step.destination);
+                master->setRateHz(step.rate);
+                master->start();
+                break;
+            }
+            default: break;
+        }
         for (const QString & id : step.sources)
         {
             const int i = m_scenario.sourceIndex(id);
@@ -233,7 +264,7 @@ void ScenarioRunner::execute(const ScenarioStep & step, int index)
                 case ScenarioStep::Type::Sync: tx.setSynchronization(step.syncAddress); break;
                 case ScenarioStep::Type::ForceSync: tx.setForceSync(step.flag); break;
                 case ScenarioStep::Type::Preview: tx.setPreview(step.flag); break;
-                case ScenarioStep::Type::Expect: break;
+                default: break;
             }
         }
     }
@@ -296,6 +327,7 @@ void ScenarioRunner::endRun()
     stopAllSources();
     ++m_runsDone;
     if (m_runPassed) ++m_runsPassed;
+    resetSyncInjection();
     emit runFinished(m_run, m_runPassed);
 
     if (m_run < m_repeat)
@@ -314,10 +346,18 @@ void ScenarioRunner::stopAllSources()
         if (s.sender && s.sender->isSending()) s.sender->stopSending(true);
 }
 
+void ScenarioRunner::resetSyncInjection()
+{
+    for (const quint16 address : m_syncFaultAddresses) CStreamServer::getInstance()->clearSyncFault(address);
+    m_syncFaultAddresses.clear();
+    m_syncMasters.clear();
+}
+
 void ScenarioRunner::finish(bool aborted)
 {
     stopAllSources();
     for (auto & s : m_sources) s.sender.reset();
+    resetSyncInjection();
     m_receiver->release();
     Preferences::Instance().SetRxMergeMode(m_savedMerge);
     Preferences::Instance().SetRxApplySync(m_savedApplySync);

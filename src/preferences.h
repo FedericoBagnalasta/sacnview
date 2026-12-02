@@ -185,6 +185,10 @@ public:
     void SetRxApplySync(bool b) { m_rxApplySync = b; }
     bool GetRxApplySync() const { return m_rxApplySync; }
 
+    // Fault injection tools visible (roadmap R3, R5)
+    void SetAdvancedTestMode(bool b) { m_advancedTestMode = b; }
+    bool GetAdvancedTestMode() const { return m_advancedTestMode; }
+
     void SetLocale(const QLocale & locale) { m_locale = locale; }
     const QLocale & GetLocale() const { return m_locale; }
 
@@ -294,6 +298,7 @@ private:
     bool m_rxbadpriority = false;
     RxMergeMode m_rxMergeMode = RxMergeMode::HTP;
     bool m_rxApplySync = false;
+    bool m_advancedTestMode = false;
 
     bool m_pathwaySecureRx = true;
     bool m_pathwaySecureRxDataOnly = false;

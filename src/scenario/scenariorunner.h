@@ -25,10 +25,13 @@
 #include <QObject>
 #include <QTimer>
 
+#include <map>
 #include <memory>
+#include <set>
 #include <vector>
 
 class sACNSentUniverse;
+class sACNSyncMaster;
 
 // Where the expect steps read the merge result
 class ScenarioReceiver
@@ -142,6 +145,8 @@ private:
     void endRun();
     void finish(bool aborted);
     void stopAllSources();
+    // Sync faults and sync masters of the scenario back to normal
+    void resetSyncInjection();
     void createSources();
     QString winnerName(const ScenarioReceiver::Address & a) const;
 
@@ -149,6 +154,8 @@ private:
     std::unique_ptr<ScenarioReceiver> m_receiver;
     std::vector<SourceState> m_sources;
     std::vector<ScenarioStepResult> m_results;
+    std::set<quint16> m_syncFaultAddresses; // addresses whose sync faults the scenario set
+    std::map<quint16, std::unique_ptr<sACNSyncMaster>> m_syncMasters;
     QTimer m_timer;
     QElapsedTimer m_clock;
     Phase m_phase = Phase::Idle;

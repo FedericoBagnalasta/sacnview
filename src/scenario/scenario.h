@@ -19,6 +19,7 @@
 
 #include "consts.h"
 #include "preferences.h"
+#include "sacnsender.h"
 
 #include <QByteArray>
 #include <QHostAddress>
@@ -56,6 +57,9 @@ struct ScenarioStep
         Sync,
         ForceSync,
         Preview,
+        SyncFault, // fault injection on the sync of an address (R3), no source
+        SyncSkip,
+        SyncMaster,
         Expect
     };
 
@@ -68,8 +72,11 @@ struct ScenarioStep
     int value = 0; // levels, priority, pap, expect (-1 in an expect: no source)
     bool terminate = true; // stop
     bool flag = false; // forceSync, preview
-    quint16 syncAddress = 0; // sync
+    quint16 syncAddress = 0; // sync, syncFault, syncSkip, syncMaster
     PriorityMode mode = PriorityMode::PER_SOURCE; // priorityMode
+    CStreamServer::SyncFault syncFault; // syncFault (all fields: absent keys = no fault)
+    double rate = 0; // syncMaster: Hz, 0 = stop
+    QHostAddress destination; // syncMaster: null = multicast
     // expect
     quint16 universe = 1;
     QString winner; // optional: id of the source expected to win

@@ -1,6 +1,6 @@
-# Scelte implementative — ricevitore di riferimento e scenari
+# Scelte implementative — ricevitore di riferimento, scenari e fault injection
 
-Registro delle scelte fatte nelle fasi 1 e 2 e delle modifiche successive, da usare per controlli e modifiche
+Registro delle scelte fatte dalla fase 1 in poi e delle modifiche successive, da usare per controlli e modifiche
 future. Per ogni scelta: cosa fa il codice, da dove viene e dove cambiarla.
 
 **Origine della scelta**
@@ -126,12 +126,33 @@ Codice: `src/scenario/*`, `src/ui/scenariowindow.*`. Documento: [scenari.md](sce
 | P11 | I controlli leggono i listener dell'applicazione (`sACNManager`), gli stessi della Universe View | A | `ListenerReceiver` |
 | P12 | Salvataggio della configurazione delle finestre Transmit come scenario: rimandato | A | — |
 
+## Fault injection sul sync (fase 3a)
+
+Codice: `CStreamServer` (`src/sacn/sacnsender.*`), `src/sacn/sacnsyncmaster.*`,
+`src/ui/syncfaultwindow.*`, azioni degli scenari. Documento: [fault-injection-sync.md](fault-injection-sync.md).
+
+| # | Scelta | Origine | Dove si cambia |
+|---|---|---|---|
+| F1 | I guasti valgono per **indirizzo di sync** (tutte le sorgenti e le destinazioni di quell'indirizzo), non per sorgente o finestra; non vengono salvati | A | `CStreamServer::m_syncFaults` |
+| F2 | "1 sync ogni N": N conta i cicli in cui il gruppo invia dati (keep-alive e ripetizioni comprese), una volta per ciclo anche con più destinazioni | A | `TickLoop`, `m_syncFireCount` |
+| F3 | La frequenza propria sostituisce il sync dopo i dati (non si somma); con frequenza propria N, ritardo e "prima dei dati" non contano | A | `TickLoop` |
+| F4 | Ritardo: ogni ciclo di dati programma il suo sync ritardato (nessuna fusione di sync vicini) | A | `m_delayedSync` |
+| F5 | "Prima dei dati": il sync parte all'inizio del ciclo dei gruppi che inviano; il ritardo non conta | A | `TickLoop` |
+| F6 | Duplicato: la seconda copia parte subito dopo la prima, stesso numero di sequenza; vale per ogni sync inviato, anche ritardato o a frequenza propria | A | `sendSynchronization()` |
+| F7 | Salto di sequenza: azione singola sul prossimo sync di ogni flusso dell'indirizzo; *skip* N = numero di sequenza + N + 1 | A | `skipSyncSequence()` |
+| F8 | CID della sorgente: un flusso per (indirizzo, destinazione, CID), creato al primo invio; i flussi con CID dedicato restano e riprendono la loro sequenza quando il guasto viene tolto | A | `syncKeyOf()` |
+| F9 | Impostare un guasto sostituisce tutti quelli dell'indirizzo, azzera il contatore di N e scarta i sync ritardati in attesa | A | `setSyncFault()` |
+| F10 | Sync master: socket e CID propri, 30 Hz predefiniti, primo pacchetto allo Start; un cambio di indirizzo, destinazione o CID apre un nuovo flusso (sequenza da capo) | A | `sACNSyncMaster` |
+| F11 | Scenari: `syncFault` imposta tutti i guasti (chiavi assenti = nessun guasto); alla fine di ogni esecuzione il runner toglie solo i guasti che ha impostato e ferma i suoi sync master | A | `ScenarioRunner::resetSyncInjection()` |
+| F12 | "Advanced test mode" nelle Preferenze (spenta di default) mostra la finestra Sync Faults; lo Stop (timeout) resta visibile fino alla fase 3c | A | `MDIMainWindow::applyPrefs()` |
+| F13 | Finestra Sync Faults costruita nel codice (niente `.ui`) e non salvata nel layout delle finestre | A | `SyncFaultWindow` |
+
 ## Test
 
 | # | Scelta | Origine |
 |---|---|---|
 | X1 | I test del ricevitore non usano la rete: listener non avviato, datagrammi costruiti nel test e passati a `processDatagram()` | A |
-| X2 | La perdita del sync è provata con pacchetti costruiti nel test, non con il trasmettitore (manca la sospensione del sync, R3.2) | A |
+| X2 | Nei test del ricevitore la perdita del sync è provata con pacchetti costruiti nel test; con il trasmettitore (sospensione del sync, R3.2) è provata dallo scenario `SyncSuspendedForceSyncZeroAndOne` | A |
 | X3 | Le funzioni sono verificate solo in CI, non con un ricevitore reale | — |
 
 ## Da rivedere
@@ -157,3 +178,4 @@ ordine di impatto stimato:
 | 2 dicembre 2026 | Prima versione (fase 1, commit `5c6c9ac`) |
 | 2 dicembre 2026 | Confermata M11 (il cambio di priorità non entra nell'ordine LTP). Tolto l'hold last look (S1, S2, S4): la sorgente esce dal merge al timeout di 2,5 s o subito con Stream_Terminated. Dati Preview mai nel merge (S5, con S5a e S5b arbitrarie) |
 | 2 dicembre 2026 | Fase 2: scelte degli scenari (P1-P12), tutte arbitrarie. Correzioni emerse dagli scenari: ricalcolo immediato al cambio di priorità della sorgente (S8) e Stream_Terminated immediato allo stop (T7) |
+| 2 dicembre 2026 | Fase 3a: scelte della fault injection sul sync (F1-F13), tutte arbitrarie; X2 aggiornata |

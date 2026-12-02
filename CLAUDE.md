@@ -4,7 +4,8 @@ Fork di `docsteer/sacnview`. Lavoro sul branch `feature/universe-sync-tx`. Docum
 
 ## Dove sta cosa
 - `src/sacn/sacnsender.*`: `CStreamServer` (thread `TickLoop`, unico socket TX) e `sACNSentUniverse` (una sorgente).
-- `src/sacn/sacnsynchronization.*`: pacchetti di sync TX/RX. `src/sacn/sacnlistener.*`: ricezione.
+- `src/sacn/sacnsynchronization.*`: pacchetti di sync TX/RX. `src/sacn/sacnsyncmaster.*`: sync master autonomo. `src/sacn/sacnlistener.*`: ricezione.
+- Fault injection sul sync: `CStreamServer::SyncFault` (guasti per indirizzo di sync, applicati nel `TickLoop`), finestra `src/ui/syncfaultwindow.*` (visibile solo con "Advanced test mode" nelle Preferenze).
 - `src/ui/transmitwindow.*` + `ui/transmitwindow.ui`, `src/ui/multiuniverse.*`.
 - `src/models/mergeresultexport.*`: CSV del risultato del merge.
 - `src/scenario/scenario.*` (formato JSON) e `src/scenario/scenariorunner.*` (esecuzione, `ScenarioReceiver`); finestra `src/ui/scenariowindow.*`; esempi in `docs/scenari/`.
@@ -12,11 +13,11 @@ Fork di `docsteer/sacnview`. Lavoro sul branch `feature/universe-sync-tx`. Docum
 
 ## Regole da rispettare
 - Sync e Force Sync solo con E1.31 ratified e start code 0x00; altrove indirizzo 0 e bit 0.
-- Sync: un flusso per (indirizzo, destinazione) con `m_syncCid`, inviato dopo i dati sullo stesso socket.
+- Sync: un flusso per (indirizzo, destinazione) con `m_syncCid`, inviato dopo i dati sullo stesso socket. Eccezioni solo come guasti voluti (`SyncFault`, `docs/fault-injection-sync.md`): senza guasti il comportamento non cambia.
 - Gruppi di sync: un gruppo parte solo quando tutti i suoi universi hanno superato l'intervallo minimo (`waitingSyncAddresses` nel `TickLoop`); su Windows il ciclo non dorme e i timer scadono a microsecondi di distanza.
 - Mai Stream_Terminated su un flusso 0xDD a trasmissione in corso (manda in perdita dati l'intera sorgente): usa `RemoveUniverse()`. Eccezione voluta: `stopSending(false)` ("Stop (timeout)") ferma tutto senza Stream_Terminated.
 - Ricezione (`docs/ricevitore-di-riferimento.md`): LTP = ultimo cambio di livello per indirizzo, solo tra le sorgenti alla priorità più alta; nuova sorgente = cambio più recente; un cambio di priorità non è un cambio LTP; ordine = ordine di arrivo (`m_arrivalCounter`, `ltp_stamp`). Sync: non sincronizzata fino al primo sync del suo indirizzo; sync perso dopo 2,5 s: Force_Sync 0 trattiene, Force_Sync 1 esce; ogni uscita dal sync scarta i livelli trattenuti (`leaveSyncMode()`). Sorgenti: niente hold last look (`m_ssHLL` = 0: fuori dal merge al timeout di 2,5 s o subito con Stream_Terminated), dati Preview mai nel merge. Regole decise dal proprietario: non cambiarle senza chiedere.
-- Scenari: il runner vive nel suo thread (crea lì le sorgenti); `CStreamServer` va creato nel thread GUI prima (`ScenarioWindow` lo fa). Le Preferenze di ricezione impostate da uno scenario vanno sempre ripristinate (`ScenarioRunner::finish()`).
+- Scenari: il runner vive nel suo thread (crea lì le sorgenti); `CStreamServer` va creato nel thread GUI prima (`ScenarioWindow` lo fa). Le Preferenze di ricezione impostate da uno scenario vanno sempre ripristinate (`ScenarioRunner::finish()`), e i guasti del sync impostati dallo scenario tolti a fine esecuzione (`resetSyncInjection()`).
 - `sACNListener::synchronize` va collegato sempre in coda (`Qt::QueuedConnection`): con indirizzo di sync = universo del listener una connessione diretta va in deadlock su `m_processMutex`.
 - Gli handle di `CStreamServer` vengono riusati: non usarli dopo lo stop.
 - Finestra Transmit: durante la trasmissione `setUniverseOptsEnabled()` disattiva i figli di `frSourceOpts` uno per uno; i controlli modificabili dal vivo vanno in `liveEditable`.

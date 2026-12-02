@@ -81,11 +81,14 @@ private slots:
 
     void on_actionScenario_triggered();
 
+    void on_actionSyncFaults_triggered();
+
     void on_sbUniversesCount_editingFinished();
 
     void subWindowRemoved();
 
     void applyPrefs();
+    void applyWindowPrefs();
 
 private:
 

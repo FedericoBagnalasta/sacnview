@@ -51,16 +51,16 @@ Voci piccole e indipendenti, da fare anche prima di R1/R2. Stato dopo la fase 1:
   ([universe-synchronization.md](universe-synchronization.md)).
 - **Lettura del bit Force_Synchronization in ricezione** (parte di R1.1): fatto
   ([ricevitore-di-riferimento.md](ricevitore-di-riferimento.md)).
-- **Sync master autonomo** (R3.1): spostato nella fase 3. Da solo non serve: il motore di
+- **Sync master autonomo** (R3.1): fatto nella fase 3a ([fault-injection-sync.md](fault-injection-sync.md)). Da solo non serviva: il motore di
   trasmissione invia già il sync per ogni indirizzo usato dalle sorgenti, e un master separato
   diventa utile solo insieme alla sospensione del sync (R3.2).
 
 ### Fasi consigliate
 
 1. **Fase 0** — R0 (completata).
-2. **Fase 1** — Quick win + R1 (ricevitore di riferimento) (completata, salvo R3.1).
+2. **Fase 1** — Quick win + R1 (ricevitore di riferimento) (completata; R3.1 fatto nella fase 3a).
 3. **Fase 2** — R2 (sequencer), usando R1 per verificare gli scenari su loopback (completata, salvo il salvataggio della configurazione delle finestre Transmit).
-4. **Fase 3** — R3, R4, R5 (le azioni di fault injection diventano anche azioni dello scenario).
+4. **Fase 3** — R3, R4, R5 (le azioni di fault injection diventano anche azioni dello scenario), in tre commit: 3a R3 (completata), 3b R4, 3c R5.
 5. **Fase 4** — R6, R7.
 
 ---
@@ -132,7 +132,7 @@ con il DUT.
 | R1.3 Esportazione CSV del risultato del merge (Universe View, "Export Merge Result...") | fatto |
 | Sorgenti come nel ricevitore in prova: niente hold last look (perdita al timeout di 2,5 s, uscita immediata con Stream_Terminated), dati Preview mai nel merge | fatto ([scelte-implementative.md](scelte-implementative.md)) |
 | Universe View: motivo della vittoria per indirizzo (priorità, livello, ultimo cambio) | da fare |
-| Verifica con la sospensione del sync del trasmettitore | dopo R3.2; oggi coperta dai test con pacchetti costruiti nel test |
+| Verifica con la sospensione del sync del trasmettitore | fatto (scenario `SyncSuspendedForceSyncZeroAndOne`, fase 3a) |
 
 ---
 
@@ -152,7 +152,7 @@ scelte sono in [scelte-implementative.md](scelte-implementative.md), sezione "Sc
 | R2.3 Verifica sul ricevitore di riferimento, esito per passo e complessivo | fatto (controllo istantaneo) |
 | R2.4 Finestra Scenario: carica, avvia, ferma, ripeti, avanzamento, log, report | fatto |
 | R2.4 Salvataggio della configurazione delle finestre Transmit come scenario | da fare |
-| Azioni di fault injection (R3, R5) | con la fase 3 |
+| Azioni di fault injection | R3 fatto (fase 3a: `syncFault`, `syncSkip`, `syncMaster`); R4 e R5 con le fasi 3b e 3c |
 
 **Obiettivo.** Descrivere un test come file e rieseguirlo identico: più sorgenti, azioni a tempi
 precisi, risultati attesi.
@@ -223,6 +223,22 @@ LTP e fallisce in modalità HTP, in 10 esecuzioni consecutive.
 ---
 
 ## R3 — Fault injection sul sync
+
+**Stato: completata nella fase 3a** (vedi [fault-injection-sync.md](fault-injection-sync.md)):
+guasti del sync per indirizzo nella finestra Sync Faults (modalità test avanzata) e come azioni
+degli scenari, sync master autonomo. Il criterio di accettazione è un test in CI
+(`ScenarioRun.SyncSuspendedForceSyncZeroAndOne`). Le scelte sono in
+[scelte-implementative.md](scelte-implementative.md) (F1-F13). L'interfaccia è una finestra
+dedicata, non un riquadro della finestra Transmit.
+
+| Voce | Stato |
+|---|---|
+| R3.1 Sync master autonomo | fatto (finestra Sync Faults e azione `syncMaster`) |
+| R3.2 Sospensione del sync | fatto |
+| R3.3 Un sync ogni N cicli, frequenza propria | fatto |
+| R3.4 Ritardo dati → sync | fatto |
+| R3.5 Sync prima dei dati, duplicato, salto di sequenza | fatto |
+| R3.6 CID della sorgente | fatto |
 
 **Obiettivo.** Provare come il ricevitore reagisce a un sync assente, irregolare o diverso dal
 previsto, non solo a un sync corretto.

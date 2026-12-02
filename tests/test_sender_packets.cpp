@@ -34,6 +34,7 @@
 
 #include "preferences.h"
 #include "sacn/sacnsender.h"
+#include "sacn/sacnsyncmaster.h"
 #include "sacn/streamcommon.h"
 
 namespace
@@ -306,6 +307,7 @@ protected:
         for (auto & s : m_sources)
             if (s->isSending()) s->stopSending();
         if (m_capture && !m_sources.empty()) m_capture->pump(300);
+        CStreamServer::getInstance()->clearSyncFaults();
         m_sources.clear();
     }
 
@@ -839,4 +841,269 @@ TEST_F(SenderPackets, PreviewChangesWhileSending)
     EXPECT_TRUE(arrivesSoon(dataOf(s, STARTCODE_PRIORITY), tOn, preview)) << "0xDD without Preview_Data";
     for (const auto & p : all) EXPECT_FALSE(p.terminated());
     expectContinuousSequence(all);
+}
+
+// -------------------------------------------------------------------------------------------
+// Fault injection on Universe Synchronization (roadmap R3, docs/fault-injection-sync.md)
+// -------------------------------------------------------------------------------------------
+
+namespace
+{
+    void setSyncFault(quint16 address, const std::function<void(CStreamServer::SyncFault &)> & edit)
+    {
+        CStreamServer::SyncFault f;
+        edit(f);
+        CStreamServer::getInstance()->setSyncFault(address, f);
+    }
+
+    std::vector<Packet> between(const std::vector<Packet> & packets, qint64 from, qint64 to)
+    {
+        std::vector<Packet> out;
+        for (const auto & p : packets)
+            if (p.t >= from && p.t < to) out.push_back(p);
+        return out;
+    }
+} // namespace
+
+// R3.2: suspended sync, the data go on; sync back after the resume
+TEST_F(SenderPackets, SyncSuspendStopsSyncKeepsData)
+{
+    constexpr quint16 kSync = 1501;
+    auto & s = makeSource(3501, kSync);
+    s.startSending();
+    m_capture->pump(1000);
+
+    setSyncFault(kSync, [](auto & f) { f.suspended = true; });
+    const qint64 tSuspend = m_capture->now();
+    for (int i = 0; i < 10; ++i)
+    {
+        s.setLevel(static_cast<quint16>(0), static_cast<quint8>(i + 1));
+        m_capture->pump(100);
+    }
+    CStreamServer::getInstance()->clearSyncFault(kSync);
+    const qint64 tResume = m_capture->now();
+    for (int i = 0; i < 10; ++i)
+    {
+        s.setLevel(static_cast<quint16>(0), static_cast<quint8>(i + 100));
+        m_capture->pump(100);
+    }
+
+    EXPECT_TRUE(between(syncsOf(kSync), tSuspend + kSettleMs, tResume).empty()) << "sync packets while suspended";
+    EXPECT_GE(between(dataOf(s, STARTCODE_DMX), tSuspend + kSettleMs, tResume).size(), 10u) << "data stopped";
+    EXPECT_GE(between(syncsOf(kSync), tResume + kSettleMs, m_capture->now()).size(), 10u) << "sync not resumed";
+}
+
+// R3.3: one sync every N ticks of data
+TEST_F(SenderPackets, SyncEveryNthDataFrame)
+{
+    constexpr quint16 kSync = 1502;
+    auto & s = makeSource(3502, kSync);
+    s.startSending();
+    m_capture->pump(500);
+    setSyncFault(kSync, [](auto & f) { f.everyN = 3; });
+    const qint64 t0 = m_capture->now() + kSettleMs;
+    for (int i = 0; i < 30; ++i)
+    {
+        s.setLevel(static_cast<quint16>(0), static_cast<quint8>(i + 1));
+        m_capture->pump(60);
+    }
+    const qint64 t1 = m_capture->now();
+    const auto data = between(dataOf(s, STARTCODE_DMX), t0, t1).size();
+    const auto syncs = between(syncsOf(kSync), t0, t1).size();
+    ASSERT_GE(data, 30u);
+    const double expected = static_cast<double>(data) / 3.0;
+    EXPECT_NEAR(static_cast<double>(syncs), expected, 2.0 + expected * 0.15) << data << " data, " << syncs << " sync";
+}
+
+// R3.3: sync at its own rate, independent of the data
+TEST_F(SenderPackets, SyncOwnRate)
+{
+    constexpr quint16 kSync = 1503;
+    auto & s = makeSource(3503, kSync);
+    s.startSending();
+    m_capture->pump(500);
+    setSyncFault(kSync, [](auto & f) { f.rateHz = 20; });
+    const qint64 t0 = m_capture->now() + kSettleMs;
+    m_capture->pump(2000);
+    const qint64 t1 = m_capture->now();
+    const auto syncs = between(syncsOf(kSync), t0, t1).size();
+    const auto data = between(dataOf(s, STARTCODE_DMX), t0, t1).size();
+    EXPECT_GE(syncs, 30u);
+    EXPECT_LE(syncs, 45u);
+    EXPECT_LT(data, 10u) << "only keep-alive data expected";
+}
+
+// R3.4: every sync arrives the configured delay after the data it follows
+TEST_F(SenderPackets, SyncDelayAfterData)
+{
+    constexpr quint16 kSync = 1504;
+    auto & s = makeSource(3504, kSync);
+    s.startSending();
+    m_capture->pump(500);
+    setSyncFault(kSync, [](auto & f) { f.delayMs = 200; });
+    const qint64 t0 = m_capture->now() + kSettleMs;
+    for (int i = 0; i < 4; ++i)
+    {
+        s.setLevel(static_cast<quint16>(0), static_cast<quint8>(i + 1));
+        m_capture->pump(600);
+    }
+    const auto data = dataOf(s, STARTCODE_DMX);
+    const auto syncs = between(syncsOf(kSync), t0 + 250, m_capture->now());
+    ASSERT_GE(syncs.size(), 4u);
+    for (const auto & sync : syncs)
+    {
+        const bool follows = std::any_of(data.begin(), data.end(), [&](const Packet & d) { return sync.t - d.t >= 150 && sync.t - d.t <= 300; });
+        EXPECT_TRUE(follows) << "sync at t=" << sync.t << " ms without data 150-300 ms before";
+        const bool early = std::any_of(data.begin(), data.end(), [&](const Packet & d) { return sync.t - d.t >= 0 && sync.t - d.t < 100; })
+            && !follows;
+        EXPECT_FALSE(early) << "sync at t=" << sync.t << " ms right after the data";
+    }
+}
+
+// R3.5: sync before the data of its tick
+TEST_F(SenderPackets, SyncBeforeData)
+{
+    constexpr quint16 kSync = 1505;
+    auto & s = makeSource(3505, kSync);
+    s.startSending();
+    m_capture->pump(500);
+    setSyncFault(kSync, [](auto & f) { f.beforeData = true; });
+    const qint64 t0 = m_capture->now() + kSettleMs;
+    for (int i = 0; i < 10; ++i)
+    {
+        s.setLevel(static_cast<quint16>(0), static_cast<quint8>(i + 1));
+        m_capture->pump(100);
+    }
+    const QByteArray cid = rawCid(s);
+    const auto stream = m_capture->select([&](const Packet & p) {
+        return p.dest == kLoopback1 && p.t >= t0 && ((p.isSync && p.syncAddress == kSync) || (p.isDmx() && p.cid == cid));
+    });
+    int data = 0;
+    int preceded = 0;
+    for (size_t i = 1; i < stream.size(); ++i)
+    {
+        if (!stream[i].isDmx()) continue;
+        ++data;
+        if (stream[i - 1].isSync) ++preceded;
+    }
+    ASSERT_GE(data, 10);
+    EXPECT_GE(preceded, data - 1) << "data packets not preceded by their sync";
+}
+
+// R3.5: every sync packet twice, with the same sequence number
+TEST_F(SenderPackets, SyncDuplicate)
+{
+    constexpr quint16 kSync = 1506;
+    auto & s = makeSource(3506, kSync);
+    s.startSending();
+    m_capture->pump(500);
+    setSyncFault(kSync, [](auto & f) { f.duplicate = true; });
+    const qint64 t0 = m_capture->now() + kSettleMs;
+    for (int i = 0; i < 5; ++i)
+    {
+        s.setLevel(static_cast<quint16>(0), static_cast<quint8>(i + 1));
+        m_capture->pump(150);
+    }
+    CStreamServer::getInstance()->clearSyncFault(kSync);
+    const auto syncs = between(syncsOf(kSync), t0, m_capture->now() - kSettleMs);
+    ASSERT_GE(syncs.size(), 10u);
+    std::map<quint8, int> perSequence;
+    for (const auto & p : syncs) ++perSequence[p.sequence];
+    int pairs = 0;
+    for (const auto & [sequence, count] : perSequence)
+        if (count == 2) ++pairs;
+    EXPECT_GE(pairs, static_cast<int>(perSequence.size()) - 2) << "sync packets not duplicated";
+}
+
+// R3.5: one jump in the sync sequence
+TEST_F(SenderPackets, SyncSequenceJump)
+{
+    constexpr quint16 kSync = 1507;
+    auto & s = makeSource(3507, kSync);
+    s.startSending();
+    m_capture->pump(1000); // at least the start and one keep-alive
+    const qint64 t0 = m_capture->now();
+    CStreamServer::getInstance()->skipSyncSequence(kSync, 9);
+    for (int i = 0; i < 5; ++i)
+    {
+        s.setLevel(static_cast<quint16>(0), static_cast<quint8>(i + 1));
+        m_capture->pump(100);
+    }
+    // All the syncs: the jump is on the first one after t0, the previous ones are at the start
+    const auto syncs = syncsOf(kSync);
+    ASSERT_GE(syncs.size(), 5u);
+    ASSERT_LT(syncs.front().t, t0) << "no sync before the jump";
+    int jumps = 0;
+    for (size_t i = 1; i < syncs.size(); ++i)
+    {
+        const quint8 step = static_cast<quint8>(syncs[i].sequence - syncs[i - 1].sequence);
+        if (step == 10)
+            ++jumps;
+        else
+            EXPECT_EQ(1, step) << "unexpected sequence step at t=" << syncs[i].t;
+    }
+    EXPECT_EQ(1, jumps);
+}
+
+// R3.6: one sync stream per source, with the source CID
+TEST_F(SenderPackets, SyncWithSourceCid)
+{
+    constexpr quint16 kSync = 1508;
+    auto & a = makeSource(3508, kSync);
+    auto & b = makeSource(3509, kSync);
+    a.startSending();
+    b.startSending();
+    m_capture->pump(500);
+    setSyncFault(kSync, [](auto & f) { f.sourceCid = true; });
+    const qint64 t0 = m_capture->now() + kSettleMs;
+    for (int i = 0; i < 5; ++i)
+    {
+        a.setLevel(static_cast<quint16>(0), static_cast<quint8>(i + 1));
+        b.setLevel(static_cast<quint16>(0), static_cast<quint8>(i + 1));
+        m_capture->pump(100);
+    }
+    const auto syncs = between(syncsOf(kSync), t0, m_capture->now());
+    ASSERT_GE(syncs.size(), 10u);
+    int fromA = 0;
+    int fromB = 0;
+    for (const auto & p : syncs)
+    {
+        if (p.cid == rawCid(a))
+            ++fromA;
+        else if (p.cid == rawCid(b))
+            ++fromB;
+        else
+            ADD_FAILURE() << "sync with another CID at t=" << p.t;
+    }
+    EXPECT_GE(fromA, 5);
+    EXPECT_GE(fromB, 5);
+}
+
+// R3.1: standalone sync master at its rate, with its own CID and no data
+TEST_F(SenderPackets, SyncMasterStandalone)
+{
+    constexpr quint16 kSync = 1509;
+    sACNSyncMaster master;
+    master.setAddress(kSync);
+    master.setDestination(kLoopback1);
+    master.setRateHz(20);
+    const qint64 t0 = m_capture->now();
+    master.start();
+    m_capture->pump(2000);
+    master.stop();
+    const qint64 t1 = m_capture->now();
+    m_capture->pump(200);
+
+    const auto syncs = syncsOf(kSync);
+    EXPECT_GE(syncs.size(), 35u);
+    EXPECT_LE(syncs.size(), 45u);
+    QByteArray cid(16, '\0');
+    master.cid().Pack(reinterpret_cast<quint8 *>(cid.data()));
+    for (const auto & p : syncs)
+    {
+        EXPECT_EQ(cid, p.cid);
+        EXPECT_GE(p.t, t0);
+        EXPECT_LE(p.t, t1 + kSettleMs) << "sync after the stop";
+    }
+    expectContinuousSequence(syncs);
 }

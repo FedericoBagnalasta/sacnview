@@ -18,6 +18,7 @@
 #include "glscopewindow.h"
 #include "multiuniverse.h"
 #include "scenariowindow.h"
+#include "syncfaultwindow.h"
 #include "multiview.h"
 #include "pcapplayback.h"
 #include "preferences.h"
@@ -46,6 +47,7 @@ MDIMainWindow::MDIMainWindow(QWidget * parent)
     , m_proxySync(new sACNSyncListModel::proxy(this))
 {
     ui->setupUi(this);
+    ui->actionSyncFaults->setVisible(Preferences::Instance().GetAdvancedTestMode());
 
     if (Preferences::Instance().GetWindowMode() == WindowMode::MDI)
     {
@@ -363,6 +365,11 @@ void MDIMainWindow::on_actionScenario_triggered()
     showWidgetAsSubWindow(scenario);
 }
 
+void MDIMainWindow::on_actionSyncFaults_triggered()
+{
+    showWidgetAsSubWindow(new SyncFaultWindow(this));
+}
+
 void MDIMainWindow::on_sbUniversesCount_editingFinished()
 {
     Preferences::Instance().SetUniversesListCount(ui->sbUniversesCount->value());
@@ -465,6 +472,14 @@ void MDIMainWindow::subWindowRemoved()
 }
 
 void MDIMainWindow::applyPrefs()
+{
+    // Fault injection tools only in advanced test mode
+    ui->actionSyncFaults->setVisible(Preferences::Instance().GetAdvancedTestMode());
+
+    applyWindowPrefs();
+}
+
+void MDIMainWindow::applyWindowPrefs()
 {
     // Apply new window mode
     if (Preferences::Instance().GetWindowMode() != m_currentWindowMode)

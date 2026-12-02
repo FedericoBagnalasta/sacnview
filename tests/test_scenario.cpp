@@ -67,6 +67,7 @@ namespace
                 {
                     QMetaObject::invokeMethod(l.second.get(), "checkSourceExpiration", Qt::DirectConnection);
                     QMetaObject::invokeMethod(l.second.get(), "performMerge", Qt::DirectConnection);
+                    QMetaObject::invokeMethod(l.second.get(), "checkSyncLoss", Qt::DirectConnection);
                 }
             });
         }
@@ -361,4 +362,96 @@ TEST(ScenarioRun, PriorityPreviewAndStopActions)
     ASSERT_TRUE(o.finished) << "timeout";
     EXPECT_TRUE(o.allPassed);
     printFailures(scenario, o);
+}
+
+// -------------------------------------------------------------------------------------------
+// Sync fault injection (roadmap R3, docs/fault-injection-sync.md)
+// -------------------------------------------------------------------------------------------
+
+TEST(ScenarioFormat, SyncFaultActions)
+{
+    const Scenario s = parse(QStringLiteral(R"({
+      "receiver": { "sync": true },
+      "sources": { "A": { "universe": 1, "sync": 7 } },
+      "steps": [
+        { "t": 0,   "do": "start", "source": "A" },
+        { "t": 100, "do": "syncFault", "address": 7, "suspended": true, "everyN": 3, "rate": 12.5, "delay": 40,
+                    "beforeData": true, "duplicate": true, "sourceCid": true },
+        { "t": 200, "do": "syncFault", "address": 7 },
+        { "t": 300, "do": "syncSkip", "address": 7, "value": 5 },
+        { "t": 400, "do": "syncMaster", "address": 8, "rate": 20, "unicast": "127.0.0.9" },
+        { "t": 500, "do": "syncMaster", "address": 8, "rate": 0 }
+      ]
+    })"));
+    ASSERT_EQ(6u, s.steps.size());
+    const auto & f = s.steps[1].syncFault;
+    EXPECT_EQ(ScenarioStep::Type::SyncFault, s.steps[1].type);
+    EXPECT_EQ(7, s.steps[1].syncAddress);
+    EXPECT_TRUE(s.steps[1].sources.isEmpty());
+    EXPECT_TRUE(f.suspended && f.beforeData && f.duplicate && f.sourceCid);
+    EXPECT_EQ(3, f.everyN);
+    EXPECT_FLOAT_EQ(12.5f, f.rateHz);
+    EXPECT_EQ(40, f.delayMs);
+    EXPECT_TRUE(s.steps[2].syncFault.isDefault());
+    EXPECT_EQ(ScenarioStep::Type::SyncSkip, s.steps[3].type);
+    EXPECT_EQ(5, s.steps[3].value);
+    EXPECT_EQ(ScenarioStep::Type::SyncMaster, s.steps[4].type);
+    EXPECT_DOUBLE_EQ(20.0, s.steps[4].rate);
+    EXPECT_EQ(QHostAddress(QStringLiteral("127.0.0.9")), s.steps[4].destination);
+    EXPECT_DOUBLE_EQ(0.0, s.steps[5].rate);
+
+    Scenario again;
+    QString error;
+    ASSERT_TRUE(Scenario::fromJson(s.toJson(), again, error)) << error.toStdString();
+    EXPECT_EQ(s.toJson(), again.toJson());
+    for (size_t i = 0; i < s.steps.size(); ++i) EXPECT_EQ(s.steps[i].describe(), again.steps[i].describe());
+
+    const QString source = QStringLiteral(R"("sources": { "A": { "universe": 1 } })");
+    auto withSteps = [&](const QString & steps) { return QStringLiteral("{ %1, \"steps\": [ %2 ] }").arg(source, steps); };
+    EXPECT_TRUE(parseError(withSteps(R"({ "t": 0, "do": "syncFault", "address": 7, "source": "A" })")).contains(QStringLiteral("unknown key \"source\"")));
+    EXPECT_TRUE(parseError(withSteps(R"({ "t": 0, "do": "syncFault", "suspended": true })")).contains(QStringLiteral("\"address\" is missing")));
+    EXPECT_TRUE(parseError(withSteps(R"({ "t": 0, "do": "syncFault", "address": 7, "everyN": 0 })")).contains(QStringLiteral("everyN")));
+    EXPECT_TRUE(parseError(withSteps(R"({ "t": 0, "do": "syncSkip", "address": 7, "value": 256 })")).contains(QStringLiteral("between 1 and 255")));
+    EXPECT_TRUE(parseError(withSteps(R"({ "t": 0, "do": "syncMaster", "address": 7 })")).contains(QStringLiteral("\"rate\" is missing")));
+    EXPECT_TRUE(parseError(withSteps(R"({ "t": 0, "do": "syncMaster", "address": 7, "rate": 0.05 })")).contains(QStringLiteral("at least 0.1")));
+    EXPECT_TRUE(parseError(withSteps(R"({ "t": 0, "do": "syncMaster", "address": 7, "rate": 5, "unicast": "nope" })")).contains(QStringLiteral("IPv4")));
+}
+
+// Acceptance criterion of R3: sync suspended on two addresses. The receiver holds the new levels;
+// when the sync is lost (2.5 s) Force_Sync 1 leaves sync mode and shows the levels, Force_Sync 0
+// keeps holding; the sync back releases the held levels.
+TEST(ScenarioRun, SyncSuspendedForceSyncZeroAndOne)
+{
+    const Scenario scenario = parse(QStringLiteral(R"({
+      "receiver": { "sync": true },
+      "sources": {
+        "A": { "universe": 4310, "sync": 1510, "forceSync": false },
+        "B": { "universe": 4311, "sync": 1511, "forceSync": true }
+      },
+      "steps": [
+        { "t": 0,    "do": "start", "source": ["A", "B"] },
+        { "t": 1800, "do": "levels", "source": ["A", "B"], "range": [1, 4], "value": 100 },
+        { "t": 2100, "expect": { "universe": 4310, "range": [1, 4], "value": 100, "source": "A" } },
+        { "t": 2100, "expect": { "universe": 4311, "range": [1, 4], "value": 100, "source": "B" } },
+        { "t": 2200, "do": "syncFault", "address": 1510, "suspended": true },
+        { "t": 2200, "do": "syncFault", "address": 1511, "suspended": true },
+        { "t": 2300, "do": "levels", "source": ["A", "B"], "range": [1, 4], "value": 150 },
+        { "t": 2700, "expect": { "universe": 4310, "range": [1, 4], "value": 100 } },
+        { "t": 2700, "expect": { "universe": 4311, "range": [1, 4], "value": 100 } },
+        { "t": 4000, "expect": { "universe": 4310, "range": [1, 4], "value": 100 } },
+        { "t": 4000, "expect": { "universe": 4311, "range": [1, 4], "value": 100 } },
+        { "t": 6000, "expect": { "universe": 4310, "range": [1, 4], "value": 100 } },
+        { "t": 6000, "expect": { "universe": 4311, "range": [1, 4], "value": 150, "source": "B" } },
+        { "t": 6100, "do": "syncFault", "address": 1510 },
+        { "t": 6200, "do": "levels", "source": "A", "range": [1, 4], "value": 160 },
+        { "t": 6600, "expect": { "universe": 4310, "range": [1, 4], "value": 160, "source": "A" } }
+      ]
+    })"));
+    const RunOutcome o = run(scenario, 1);
+    ASSERT_TRUE(o.finished) << "timeout";
+    EXPECT_TRUE(o.allPassed);
+    printFailures(scenario, o);
+    // The faults set by the scenario are cleared at the end, the receiver preference restored
+    EXPECT_TRUE(CStreamServer::getInstance()->syncFaults().empty());
+    EXPECT_FALSE(Preferences::Instance().GetRxApplySync());
 }

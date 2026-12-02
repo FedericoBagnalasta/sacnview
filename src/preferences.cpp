@@ -77,6 +77,7 @@ static const QString S_RX_ETC_DDONLY = QStringLiteral("Rx/ShowDDNoLevelSource");
 static const QString S_RX_BAD_PRIORITY = QStringLiteral("Rx/MergeBadPriority");
 static const QString S_RX_MERGE_MODE = QStringLiteral("Rx/MergeMode");
 static const QString S_RX_APPLY_SYNC = QStringLiteral("Rx/ApplySync");
+static const QString S_ADVANCED_TEST_MODE = QStringLiteral("AdvancedTestMode");
 
 // Pathway Receive
 static const QString S_PATHWAYSECURE_RX = QStringLiteral("PathwaySecure/Rx/Enable");
@@ -410,6 +411,7 @@ void Preferences::savePreferences() const
     settings.setValue(S_RX_BAD_PRIORITY, m_rxbadpriority);
     settings.setValue(S_RX_MERGE_MODE, static_cast<int>(m_rxMergeMode));
     settings.setValue(S_RX_APPLY_SYNC, m_rxApplySync);
+    settings.setValue(S_ADVANCED_TEST_MODE, m_advancedTestMode);
 
     settings.setValue(S_TX_DEFAULT_SOURCENAME, m_sDefaultTransmitName);
     settings.setValue(S_TX_TIMEOUT, QVariant(m_nNumSecondsOfSacn));
@@ -505,6 +507,7 @@ void Preferences::loadPreferences()
         ? RxMergeMode::LTP
         : RxMergeMode::HTP;
     m_rxApplySync = settings.value(S_RX_APPLY_SYNC, m_rxApplySync).toBool();
+    m_advancedTestMode = settings.value(S_ADVANCED_TEST_MODE, m_advancedTestMode).toBool();
     {
         QVariant v = settings.value(S_LOCALE, m_locale);
         if (v.typeId() == QMetaType::QLocale)
