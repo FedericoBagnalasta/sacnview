@@ -1,0 +1,20 @@
+{
+  "name": "Universe priority 0 against priority 1 (catalog decision D18)",
+  "description": "A at universe priority 0 with 255, B at priority 1 with 10. Catalog decision D18 treats universe priority 0 as 1 (like the ETC merger): equal priorities, HTP gives 255. E1.31 read literally gives 10 (1 beats 0), and so does the sACNView reference receiver: there is no reference check on the second part. Set the device to HTP merge. Catalog case PRI-08.",
+  "category": "Priority",
+  "requires": ["htp"],
+  "sources": {
+    "A": { "universe": 1, "priority": 0, "name": "Receiver test A" },
+    "B": { "universe": 1, "priority": 1, "name": "Receiver test B" }
+  },
+  "steps": [
+    { "t": 0,    "do": "start", "source": "A" },
+    { "t": 1800, "do": "levels", "source": "A", "range": [1, 4], "value": 255 },
+    { "t": 2100, "expect": { "universe": 1, "range": [1, 4], "value": 255, "source": "A" } },
+    { "t": 2150, "check": "Universe {u1}: source A alone at universe priority 0. Do addresses 1-4 show 255?" },
+    { "t": 2200, "do": "levels", "source": "B", "range": [1, 4], "value": 10 },
+    { "t": 2200, "do": "start", "source": "B" },
+    { "t": 4100, "check": "Source B (universe priority 1, level 10) joined. With decision D18 (priority 0 counts as 1) the priorities are equal and HTP gives 255. Do addresses 1-4 show 255? (A device that follows E1.31 literally shows 10: answer Failed and write it in the note.)" },
+    { "t": 4200, "do": "stop", "source": ["A", "B"] }
+  ]
+}

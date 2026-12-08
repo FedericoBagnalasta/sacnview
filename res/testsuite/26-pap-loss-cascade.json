@@ -1,0 +1,29 @@
+{
+  "name": "Cascade of source losses with per-address priority",
+  "description": "A: per-address priority 200 on 1-100, 0 elsewhere. B: universe priority 150. C: universe priority 100. A terminates, then B stops without Stream_Terminated: addresses 1-100 go A, B, C; the others B, C, with no intermediate values. Catalog case INT-12.",
+  "category": "Per-address priority",
+  "requires": ["pap"],
+  "sources": {
+    "A": { "universe": 1, "priority": 100, "priorityMode": "perAddress", "name": "Receiver test A",
+           "pap": [ { "range": [1, 100], "value": 200 }, { "range": [101, 512], "value": 0 } ] },
+    "B": { "universe": 1, "priority": 150, "name": "Receiver test B" },
+    "C": { "universe": 1, "priority": 100, "name": "Receiver test C" }
+  },
+  "steps": [
+    { "t": 0,    "do": "start", "source": ["A", "B", "C"] },
+    { "t": 1800, "do": "levels", "source": "A", "value": 200 },
+    { "t": 1800, "do": "levels", "source": "B", "value": 150 },
+    { "t": 1800, "do": "levels", "source": "C", "value": 100 },
+    { "t": 2100, "expect": { "universe": 1, "range": [1, 100], "value": 200, "source": "A" } },
+    { "t": 2100, "expect": { "universe": 1, "range": [101, 512], "value": 150, "source": "B" } },
+    { "t": 2200, "check": "Universe {u1}: do addresses 1-100 show 200 (A) and 101-512 show 150 (B)?" },
+    { "t": 2300, "do": "stop", "source": "A" },
+    { "t": 2700, "expect": { "universe": 1, "range": [1, 512], "value": 150, "source": "B" } },
+    { "t": 2800, "check": "A terminated: do all addresses show 150 (source B)?" },
+    { "t": 2900, "note": "B stops now without Stream_Terminated: after about 2.5 s every address must show 100 (source C)." },
+    { "t": 3000, "do": "stop", "source": "B", "terminate": false },
+    { "t": 6300, "expect": { "universe": 1, "range": [1, 512], "value": 100, "source": "C" } },
+    { "t": 6400, "check": "Do all addresses show 100 (source C), with no other value shown after B's loss?" },
+    { "t": 6500, "do": "stop", "source": "C" }
+  ]
+}

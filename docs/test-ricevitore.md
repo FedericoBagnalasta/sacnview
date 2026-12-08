@@ -52,7 +52,10 @@ dispositivo, quindi con l'unicast contano solo le domande (la verifica "sACNView
 
 ## Libreria di test
 
-In `res/testsuite/` (compilata nelle risorse, `:/testsuite`), 14 test in ordine di nome file. Ogni
+In `res/testsuite/` (compilata nelle risorse, `:/testsuite`), 41 test in ordine di nome file: i 14
+di base (01-14) e 27 sui casi limite e sulle combinazioni del catalogo `sACN_receiver_casi_limite_1.xlsx`
+(15-41, R2.6), descritti con la mappatura caso per caso in
+[test-ricevitore-casi-limite.md](test-ricevitore-casi-limite.md). Ogni
 test ha controlli `expect` per il ricevitore di riferimento e domande `check` per il dispositivo.
 
 | Categoria | Test | Richiede | Cosa verifica sul dispositivo |
@@ -71,9 +74,22 @@ test ha controlli `expect` per il ricevitore di riferimento e domande `check` pe
 | Synchronization | Synchronization lost with Force_Synchronization 1 | Sync | Force_Synchronization 1: i livelli si applicano dopo la perdita del sync (2,5 s) |
 | Sequence | Sequence anomalies do not disturb a steady source | — | pacchetto duplicato, salto, numero vecchio e pacchetti persi non disturbano l'uscita (E1.31 6.7.2) |
 | Options | Preview data is not output | — | i dati Preview non vanno in uscita (E1.31 6.2.6) |
+| Priority | 15-17, 30, 33 | — (16: HTP) | priorità di universo 0, 0 contro 1 (D18), 200 e oltre 200, priorità che cambia ogni 50 ms, una sorgente su due universi con priorità diverse |
+| Per-address priority | 18-26 | PAP (18: + HTP) | PAP contro priorità di universo, tre classi di priorità, 0xDD con meno valori, 0xDD prima dei livelli, buchi e ripiego, rilascio e ripresa di un indirizzo, valori oltre 200, livelli fermi con 0xDD attivo, perdite a cascata |
+| Basics | 20 | PAP | pacchetti con meno di 512 slot |
+| Merge | 27-29, 40, 41 | LTP o HTP (28, 40, 41: + PAP) | sequenze di cambi LTP, LTP per indirizzo con PAP, HTP con tre sorgenti con lo stesso nome; matrici delle 144 combinazioni a due sorgenti |
+| Source loss | 31, 32 | — | presa di controllo e perdita di una sorgente prioritaria, perdite simultanee, ripartenza dopo Stream_Terminated, silenzio e ritorno |
+| Sequence | 34 | — | anomalie di sequenza sulla sorgente vincente |
+| Synchronization | 35-39 | Sync (36, 37: + HTP) | indirizzo di sync uguale all'universo, indirizzo 0, indirizzo mai visto, primo sync, sorgenti sincronizzate e no insieme, due indirizzi sullo stesso universo, dati trattenuti di una sorgente persa |
 
-I test usano gli universi 1 (e l'indirizzo di sync 3), spostati con **First universe**. Le
+I test usano gli universi 1 e 2 (e gli indirizzi di sync 1, 3, 4, 5), spostati con **First universe**. Le
 domande indicano gli universi con il segnaposto `{u1}`, sostituito con l'universo effettivo.
+
+**Domande senza controllo automatico.** Nei test 16, 18, 25 e 28 il catalogo prevede per il
+dispositivo un esito diverso da quello del ricevitore di riferimento (decisioni D18, D03, caso
+PAP-10): in quei punti c'è solo la domanda, formulata secondo il catalogo. Il test 11 verifica
+invece la regola del riferimento per Force_Synchronization 0, opposta alla decisione D09 del
+catalogo. Dettagli in [test-ricevitore-casi-limite.md](test-ricevitore-casi-limite.md).
 
 **Domande e tempi.** Una domanda ferma il tempo dello scenario ma non il dispositivo: i timeout
 (2,5 s della sorgente, dello 0xDD e del sync) scorrono mentre l'operatore risponde. Per questo le
@@ -150,8 +166,8 @@ In `tests/test_scenario.cpp`:
 | `ScenarioFormat.Retarget` | spostamento di universi, sync delle sorgenti e delle azioni, controlli, destinazione unicast e ritorno al multicast; rifiuto fuori da 1-63999 senza modifiche |
 | `ScenarioRun.CheckPausesTimeline` (universo 4350) | il runner si ferma al `check`, la risposta arriva dopo 1,5 s con una nota; il controllo successivo esce 300 ms dopo il `check` sulla timeline, non 1,5 s in ritardo; esito e nota nei risultati |
 | `ScenarioRun.ChecksAndReferenceCanBeSwitchedOff` (4351-4352) | senza domande il `check` è saltato e il test passa; senza ricevitore di riferimento un `expect` sbagliato è saltato; esiti `TestSuite::outcome()` |
-| `TestSuiteLibrary.FilesAreValid` | i 14 file della libreria si leggono, sono tutti in `res/testsuite.qrc`, hanno categoria, descrizione, domande e controlli |
-| `TestSuiteLibrary.ReferenceResultsHold` (4400-4533) | ogni test della libreria, spostato su altri universi come fa la finestra, passa sul ricevitore di riferimento: i controlli automatici della libreria sono coerenti con le regole del ricevitore |
+| `TestSuiteLibrary.FilesAreValid` | i 41 file della libreria si leggono, sono tutti in `res/testsuite.qrc`, hanno categoria, descrizione, domande e controlli |
+| `TestSuiteLibrary.ReferenceResultsHold` (4400-4810) | ogni test della libreria, spostato su altri universi come fa la finestra, passa sul ricevitore di riferimento: i controlli automatici della libreria sono coerenti con le regole del ricevitore |
 
 La finestra non ha test automatici e non è stata provata a mano; l'ultimo test garantisce che le
 sequenze della libreria producano il comportamento atteso da un ricevitore conforme alle regole

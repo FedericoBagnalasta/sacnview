@@ -1,0 +1,24 @@
+{
+  "name": "Levels stop, per-address priorities continue",
+  "description": "A (per-address priority 150) stops its levels but keeps sending per-address priorities. After 2.5 s the device must treat A as lost and release every address to B, although the 0xDD continues (catalog case PAP-10, ETC rule r14). The sACNView reference receiver keeps such a source with its last levels (choice K11), so this part has no reference check. Whether A still takes a source slot is the open decision D23 and is not tested. Catalog case PAP-10; Combinazioni_Stato ST-16.",
+  "category": "Per-address priority",
+  "requires": ["pap"],
+  "sources": {
+    "A": { "universe": 1, "priority": 100, "priorityMode": "perAddress", "pap": 150, "name": "Receiver test A" },
+    "B": { "universe": 1, "priority": 100, "name": "Receiver test B" }
+  },
+  "steps": [
+    { "t": 0,    "do": "start", "source": ["A", "B"] },
+    { "t": 1800, "do": "levels", "source": "A", "range": [1, 4], "value": 200 },
+    { "t": 1800, "do": "levels", "source": "B", "range": [1, 4], "value": 40 },
+    { "t": 2100, "expect": { "universe": 1, "range": [1, 4], "value": 200, "source": "A" } },
+    { "t": 2150, "check": "Universe {u1}: do addresses 1-4 show 200 (source A, per-address priority 150)?" },
+    { "t": 2200, "note": "A stops its levels now and keeps sending per-address priorities. After about 2.5 s addresses 1-4 must show 40 (source B)." },
+    { "t": 2300, "do": "dmxSuspend", "source": "A", "value": true },
+    { "t": 5600, "check": "More than 2.5 s without levels from A (its per-address priorities continue): do addresses 1-4 show 40 (source B)?" },
+    { "t": 5700, "do": "dmxSuspend", "source": "A", "value": false },
+    { "t": 6200, "expect": { "universe": 1, "range": [1, 4], "value": 200, "source": "A" } },
+    { "t": 6300, "check": "A sends its levels again: do addresses 1-4 show 200 (source A)?" },
+    { "t": 6400, "do": "stop", "source": ["A", "B"] }
+  ]
+}

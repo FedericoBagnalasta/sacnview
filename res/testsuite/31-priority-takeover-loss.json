@@ -1,0 +1,34 @@
+{
+  "name": "Higher priority source: takeover, loss, simultaneous losses",
+  "description": "A (priority 50, level 20) and B (100, level 100) run. C (150, level 200) appears and takes control, then disappears by timeout: control goes back to B. Then D (150, level 200) takes control and D and B stop at the same moment without Stream_Terminated: the output must go from 200 directly to 20 (A), without showing B's 100 even for a moment (ETC source loss behavior). Catalog cases PRI-11, TMO-08.",
+  "category": "Source loss",
+  "sources": {
+    "A": { "universe": 1, "priority": 50, "name": "Receiver test A" },
+    "B": { "universe": 1, "priority": 100, "name": "Receiver test B" },
+    "C": { "universe": 1, "priority": 150, "name": "Receiver test C" },
+    "D": { "universe": 1, "priority": 150, "name": "Receiver test D" }
+  },
+  "steps": [
+    { "t": 0,     "do": "start", "source": ["A", "B"] },
+    { "t": 1800,  "do": "levels", "source": "A", "range": [1, 4], "value": 20 },
+    { "t": 1800,  "do": "levels", "source": "B", "range": [1, 4], "value": 100 },
+    { "t": 2100,  "expect": { "universe": 1, "range": [1, 4], "value": 100, "source": "B" } },
+    { "t": 2150,  "check": "Universe {u1}: do addresses 1-4 show 100 (source B, priority 100)?" },
+    { "t": 2200,  "do": "levels", "source": "C", "range": [1, 4], "value": 200 },
+    { "t": 2200,  "do": "start", "source": "C" },
+    { "t": 4100,  "expect": { "universe": 1, "range": [1, 4], "value": 200, "source": "C" } },
+    { "t": 4150,  "check": "Source C (priority 150) appeared: do addresses 1-4 show 200?" },
+    { "t": 4200,  "note": "C stops now without Stream_Terminated: after about 2.5 s addresses 1-4 must show 100 (B) again." },
+    { "t": 4300,  "do": "stop", "source": "C", "terminate": false },
+    { "t": 7600,  "expect": { "universe": 1, "range": [1, 4], "value": 100, "source": "B" } },
+    { "t": 7650,  "check": "C was lost: do addresses 1-4 show 100 (source B)?" },
+    { "t": 7700,  "do": "levels", "source": "D", "range": [1, 4], "value": 200 },
+    { "t": 7700,  "do": "start", "source": "D" },
+    { "t": 9600,  "expect": { "universe": 1, "range": [1, 4], "value": 200, "source": "D" } },
+    { "t": 9650,  "note": "Watch addresses 1-4 closely: D (200) and B (100) stop now at the same moment without Stream_Terminated. After about 2.5 s the output must go from 200 directly to 20 (A)." },
+    { "t": 9700,  "do": "stop", "source": ["B", "D"], "terminate": false },
+    { "t": 13000, "expect": { "universe": 1, "range": [1, 4], "value": 20, "source": "A" } },
+    { "t": 13050, "check": "Did addresses 1-4 go from 200 straight to 20, without showing 100 even briefly?" },
+    { "t": 13100, "do": "stop", "source": "A" }
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "name": "Synchronization: sync address equal to the universe, other addresses, address 0",
+  "description": "A on universe 1 is synchronized on sync address 1 (the same number as its universe: sync and data packets are told apart by their vector) with Force_Synchronization 1; B on universe 2 on sync address 5. A sync address releases only its own data; with Force_Synchronization 1 a lost sync makes the universe unsynchronized (catalog decision D09). A source moving to sync address 0 applies its data at once. Enable Universe Synchronization on the device. Catalog cases SYN-16, SYN-04, SYN-11, SYN-01; Combinazioni_Sync SY-01, SY-25, SY-27.",
+  "category": "Synchronization",
+  "requires": ["sync"],
+  "receiver": { "sync": true },
+  "sources": {
+    "A": { "universe": 1, "sync": 1, "forceSync": true, "name": "Receiver test A" },
+    "B": { "universe": 2, "sync": 5, "forceSync": false, "name": "Receiver test B" }
+  },
+  "steps": [
+    { "t": 0,    "do": "start", "source": ["A", "B"] },
+    { "t": 1800, "do": "levels", "source": ["A", "B"], "range": [1, 4], "value": 100 },
+    { "t": 2100, "expect": { "universe": 1, "range": [1, 4], "value": 100, "source": "A" } },
+    { "t": 2100, "expect": { "universe": 2, "range": [1, 4], "value": 100, "source": "B" } },
+    { "t": 2150, "check": "Universe {u1} is synchronized on sync address {u1} (the same number) and {u2} on sync address {u5}: do addresses 1-4 show 100 on both universes?" },
+    { "t": 2200, "note": "The sync packets of address {u1} stop and both sources change to 150: {u2} must change at once; {u1} must keep 100 and, with Force_Synchronization 1, show 150 once its sync is lost (about 2.5 s)." },
+    { "t": 2250, "do": "syncFault", "address": 1, "suspended": true },
+    { "t": 2300, "do": "levels", "source": ["A", "B"], "range": [1, 4], "value": 150 },
+    { "t": 2700, "expect": { "universe": 1, "range": [1, 4], "value": 100 } },
+    { "t": 2700, "expect": { "universe": 2, "range": [1, 4], "value": 150, "source": "B" } },
+    { "t": 6000, "expect": { "universe": 1, "range": [1, 4], "value": 150, "source": "A" } },
+    { "t": 6050, "check": "Did {u1} keep 100 for about 2.5 s while {u2} changed to 150 at once, and does {u1} now show 150?" },
+    { "t": 6100, "do": "syncFault", "address": 5, "suspended": true },
+    { "t": 6200, "do": "levels", "source": "B", "range": [1, 4], "value": 200 },
+    { "t": 6600, "expect": { "universe": 2, "range": [1, 4], "value": 150 } },
+    { "t": 6700, "do": "sync", "source": "B", "address": 0 },
+    { "t": 7000, "expect": { "universe": 2, "range": [1, 4], "value": 200, "source": "B" } },
+    { "t": 7050, "do": "syncFault", "address": 5 },
+    { "t": 7100, "check": "On {u2} the sync packets stopped, the levels changed to 200 (held at 150), then the source moved to sync address 0: do addresses 1-4 of {u2} show 200?" },
+    { "t": 7200, "do": "stop", "source": ["A", "B"] }
+  ]
+}

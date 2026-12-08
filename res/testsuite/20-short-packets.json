@@ -1,0 +1,25 @@
+{
+  "name": "Packets with fewer than 512 slots",
+  "description": "Universe 1: A (priority 150) sends only 100 slots; it controls 1-100, B (priority 100) the rest, never forced to 0 (catalog decision D17). Universe 2: C sends per-address priorities (150) for 50 addresses only; the missing ones count as priority 0, so D controls 51-512. Catalog cases VAL-24, PAP-03.",
+  "category": "Basics",
+  "requires": ["pap"],
+  "sources": {
+    "A": { "universe": 1, "priority": 150, "slotCount": 100, "name": "Receiver test A" },
+    "B": { "universe": 1, "priority": 100, "name": "Receiver test B" },
+    "C": { "universe": 2, "priority": 100, "priorityMode": "perAddress", "pap": 150, "papSlotCount": 50, "name": "Receiver test C" },
+    "D": { "universe": 2, "priority": 100, "name": "Receiver test D" }
+  },
+  "steps": [
+    { "t": 0,    "do": "start", "source": ["A", "B", "C", "D"] },
+    { "t": 1800, "do": "levels", "source": "A", "range": [1, 100], "value": 200 },
+    { "t": 1800, "do": "levels", "source": "B", "value": 40 },
+    { "t": 1800, "do": "levels", "source": "C", "value": 200 },
+    { "t": 1800, "do": "levels", "source": "D", "value": 40 },
+    { "t": 2100, "expect": { "universe": 1, "range": [1, 100], "value": 200, "source": "A" } },
+    { "t": 2100, "expect": { "universe": 1, "range": [101, 512], "value": 40, "source": "B" } },
+    { "t": 2100, "expect": { "universe": 2, "range": [1, 50], "value": 200, "source": "C" } },
+    { "t": 2100, "expect": { "universe": 2, "range": [51, 512], "value": 40, "source": "D" } },
+    { "t": 2200, "check": "Universe {u1}: do addresses 1-100 show 200 (A sends 100 slots) and 101-512 show 40 (B)? Universe {u2}: do 1-50 show 200 (C) and 51-512 show 40 (D: C's per-address priorities stop at 50)?" },
+    { "t": 2300, "do": "stop", "source": ["A", "B", "C", "D"] }
+  ]
+}

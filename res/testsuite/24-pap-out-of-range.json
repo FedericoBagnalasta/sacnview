@@ -1,0 +1,27 @@
+{
+  "name": "Per-address priority above 200",
+  "description": "A (per-address priority 150 on 1-4, 100 on 5-8, universe priority 100) and B (universe priority 120). A switches 1-4 to per-address priority 255, which is not valid. Catalog decision D05: the 0xDD packet is discarded, the previous priorities expire after 2.5 s and A falls back to 100, so B controls 1-8. The sACNView reference receiver excludes A at once: same final state. Valid priorities bring A back. Catalog case PAP-12.",
+  "category": "Per-address priority",
+  "requires": ["pap"],
+  "sources": {
+    "A": { "universe": 1, "priority": 100, "priorityMode": "perAddress", "name": "Receiver test A",
+           "pap": [ { "range": [1, 4], "value": 150 }, { "range": [5, 8], "value": 100 } ] },
+    "B": { "universe": 1, "priority": 120, "name": "Receiver test B" }
+  },
+  "steps": [
+    { "t": 0,    "do": "start", "source": ["A", "B"] },
+    { "t": 1800, "do": "levels", "source": "A", "range": [1, 8], "value": 200 },
+    { "t": 1800, "do": "levels", "source": "B", "range": [1, 8], "value": 40 },
+    { "t": 2100, "expect": { "universe": 1, "range": [1, 4], "value": 200, "source": "A" } },
+    { "t": 2100, "expect": { "universe": 1, "range": [5, 8], "value": 40, "source": "B" } },
+    { "t": 2200, "check": "Universe {u1}: do addresses 1-4 show 200 (A, per-address priority 150) and 5-8 show 40 (B, 120 beats 100)?" },
+    { "t": 2300, "note": "A now sends per-address priority 255 on 1-4. Within 2.5 s addresses 1-4 must show 40 (source B)." },
+    { "t": 2400, "do": "pap", "source": "A", "range": [1, 4], "value": 255 },
+    { "t": 5400, "expect": { "universe": 1, "range": [1, 8], "value": 40, "source": "B" } },
+    { "t": 5500, "check": "A's per-address priorities contain 255: do addresses 1-8 show 40 (source B)?" },
+    { "t": 5600, "do": "pap", "source": "A", "range": [1, 4], "value": 150 },
+    { "t": 6000, "expect": { "universe": 1, "range": [1, 4], "value": 200, "source": "A" } },
+    { "t": 6100, "check": "A sends valid per-address priorities again (150 on 1-4): do addresses 1-4 show 200 (source A)?" },
+    { "t": 6200, "do": "stop", "source": ["A", "B"] }
+  ]
+}

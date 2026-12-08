@@ -1,0 +1,28 @@
+{
+  "name": "LTP per address with per-address priorities",
+  "description": "A and B with per-address priority 100. LTP is decided address by address. Then A releases address 5 (priority 0) and takes it back (100) without changing its level: catalog decision D03 counts taking an address back as a change, so A wins. The sACNView reference receiver does not count a priority change as an LTP change (choice M11): that last part has no reference check. Set the device to LTP merge. Catalog cases MRG-13, MRG-14.",
+  "category": "Merge",
+  "requires": ["ltp", "pap"],
+  "receiver": { "merge": "ltp" },
+  "sources": {
+    "A": { "universe": 1, "priority": 100, "priorityMode": "perAddress", "pap": 100, "name": "Receiver test A" },
+    "B": { "universe": 1, "priority": 100, "priorityMode": "perAddress", "pap": 100, "name": "Receiver test B" }
+  },
+  "steps": [
+    { "t": 0,    "do": "start", "source": ["A", "B"] },
+    { "t": 1800, "do": "levels", "source": "A", "range": [5, 6], "value": 100 },
+    { "t": 1900, "do": "levels", "source": "B", "range": [5, 6], "value": 50 },
+    { "t": 2000, "do": "levels", "source": "A", "address": 5, "value": 120 },
+    { "t": 2100, "do": "levels", "source": "B", "address": 6, "value": 60 },
+    { "t": 2400, "expect": { "universe": 1, "address": 5, "value": 120, "source": "A" } },
+    { "t": 2400, "expect": { "universe": 1, "address": 6, "value": 60, "source": "B" } },
+    { "t": 2450, "check": "Universe {u1}: does address 5 show 120 (A changed it last) and address 6 show 60 (B changed it last)?" },
+    { "t": 2500, "do": "levels", "source": "B", "address": 5, "value": 55 },
+    { "t": 2800, "expect": { "universe": 1, "address": 5, "value": 55, "source": "B" } },
+    { "t": 2900, "do": "pap", "source": "A", "address": 5, "value": 0 },
+    { "t": 3200, "expect": { "universe": 1, "address": 5, "value": 55, "source": "B" } },
+    { "t": 3300, "do": "pap", "source": "A", "address": 5, "value": 100 },
+    { "t": 3700, "check": "B changed address 5 to 55; A released it (per-address priority 0) and took it back with 100, the same as B, without changing its level 120. With decision D03 taking an address back is a change: does address 5 show 120 (source A)?" },
+    { "t": 3800, "do": "stop", "source": ["A", "B"] }
+  ]
+}

@@ -1,0 +1,36 @@
+{
+  "name": "LTP: a refresh is not a change, priority wins, loss of the latest",
+  "description": "A and B at priority 100, C at 50. In LTP the latest level change wins (catalog decision D01: a change of value, not the latest packet): a refresh with the same value does not take control back, a source at lower priority never wins, and when the latest source terminates the output shows the current level of the other one. Set the device to LTP merge. Catalog cases MRG-07, MRG-08, MRG-12, MRG-11.",
+  "category": "Merge",
+  "requires": ["ltp"],
+  "receiver": { "merge": "ltp" },
+  "sources": {
+    "A": { "universe": 1, "priority": 100, "name": "Receiver test A" },
+    "B": { "universe": 1, "priority": 100, "name": "Receiver test B" },
+    "C": { "universe": 1, "priority": 50, "name": "Receiver test C" }
+  },
+  "steps": [
+    { "t": 0,    "do": "start", "source": ["A", "B", "C"] },
+    { "t": 1800, "do": "levels", "source": "A", "range": [1, 4], "value": 100 },
+    { "t": 1900, "do": "levels", "source": "B", "range": [1, 4], "value": 40 },
+    { "t": 2200, "expect": { "universe": 1, "range": [1, 4], "value": 40, "source": "B" } },
+    { "t": 2250, "check": "Universe {u1}: B changed last. Do addresses 1-4 show 40 (source B), although A keeps refreshing 100?" },
+    { "t": 2300, "do": "levels", "source": "B", "range": [1, 4], "value": 60 },
+    { "t": 2600, "expect": { "universe": 1, "range": [1, 4], "value": 60, "source": "B" } },
+    { "t": 2700, "do": "levels", "source": "A", "range": [1, 4], "value": 100 },
+    { "t": 3000, "expect": { "universe": 1, "range": [1, 4], "value": 60, "source": "B" } },
+    { "t": 3050, "check": "B changed to 60, then A sent its unchanged value 100 again: do addresses 1-4 still show 60 (an unchanged value is not a change)?" },
+    { "t": 3100, "do": "levels", "source": "A", "range": [1, 4], "value": 80 },
+    { "t": 3400, "expect": { "universe": 1, "range": [1, 4], "value": 80, "source": "A" } },
+    { "t": 3450, "check": "A changed to 80: do addresses 1-4 show 80?" },
+    { "t": 3500, "do": "levels", "source": "C", "range": [1, 4], "value": 250 },
+    { "t": 3800, "expect": { "universe": 1, "range": [1, 4], "value": 80, "source": "A" } },
+    { "t": 3850, "check": "C (priority 50) changed last to 250: do addresses 1-4 still show 80 (priority wins over LTP)?" },
+    { "t": 3900, "do": "levels", "source": "B", "range": [1, 4], "value": 70 },
+    { "t": 4200, "expect": { "universe": 1, "range": [1, 4], "value": 70, "source": "B" } },
+    { "t": 4300, "do": "stop", "source": "B" },
+    { "t": 4700, "expect": { "universe": 1, "range": [1, 4], "value": 80, "source": "A" } },
+    { "t": 4750, "check": "B changed last (70) and then terminated: do addresses 1-4 show 80, the current level of A (not 0, not C's 250)?" },
+    { "t": 4800, "do": "stop", "source": ["A", "C"] }
+  ]
+}

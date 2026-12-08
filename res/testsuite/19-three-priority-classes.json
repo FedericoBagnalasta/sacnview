@@ -1,0 +1,26 @@
+{
+  "name": "Three sources, per-address and universe priorities mixed",
+  "description": "A: universe priority 100. B: per-address priority 150 on 1-10, 50 on 11-20, 0 elsewhere. C: universe priority 80. Every address is decided by its highest priority, never by the level. Then A terminates and the addresses fall to the next priority. Catalog case MRG-16.",
+  "category": "Per-address priority",
+  "requires": ["pap"],
+  "sources": {
+    "A": { "universe": 1, "priority": 100, "name": "Receiver test A" },
+    "B": { "universe": 1, "priority": 100, "priorityMode": "perAddress", "name": "Receiver test B",
+           "pap": [ { "range": [1, 10], "value": 150 }, { "range": [11, 20], "value": 50 }, { "range": [21, 512], "value": 0 } ] },
+    "C": { "universe": 1, "priority": 80, "name": "Receiver test C" }
+  },
+  "steps": [
+    { "t": 0,    "do": "start", "source": ["A", "B", "C"] },
+    { "t": 1800, "do": "levels", "source": "A", "range": [1, 30], "value": 30 },
+    { "t": 1800, "do": "levels", "source": "B", "range": [1, 30], "value": 60 },
+    { "t": 1800, "do": "levels", "source": "C", "range": [1, 30], "value": 250 },
+    { "t": 2100, "expect": { "universe": 1, "range": [1, 10], "value": 60, "source": "B" } },
+    { "t": 2100, "expect": { "universe": 1, "range": [11, 30], "value": 30, "source": "A" } },
+    { "t": 2200, "check": "Universe {u1}: do addresses 1-10 show 60 (B, per-address 150) and 11-30 show 30 (A, 100 beats B's 50 and C's 80)?" },
+    { "t": 2300, "do": "stop", "source": "A" },
+    { "t": 2700, "expect": { "universe": 1, "range": [1, 10], "value": 60, "source": "B" } },
+    { "t": 2700, "expect": { "universe": 1, "range": [11, 30], "value": 250, "source": "C" } },
+    { "t": 2800, "check": "A terminated: do addresses 1-10 still show 60 (B) and 11-30 show 250 (C, 80 beats B's 50 and B's 0)?" },
+    { "t": 2900, "do": "stop", "source": ["B", "C"] }
+  ]
+}

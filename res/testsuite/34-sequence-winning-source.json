@@ -1,0 +1,28 @@
+{
+  "name": "Sequence anomalies on the winning source",
+  "description": "A (priority 150, level 120) controls the output over B (priority 100, level 200) while its levels stay the same. A sends a duplicate, old sequence numbers at distance 1 and 19 (inside the discard window) and 20 (outside: a new stream), a jump of 150 and a gap of 5 lost packets. The output must stay on A: a discarded packet must not hand control to B. This checks robustness only: with unchanged levels a discarded packet and an accepted one look the same. Catalog cases SEQ-16, SEQ-04, SEQ-05, SEQ-07.",
+  "category": "Sequence",
+  "sources": {
+    "A": { "universe": 1, "priority": 150, "name": "Receiver test A" },
+    "B": { "universe": 1, "priority": 100, "name": "Receiver test B" }
+  },
+  "steps": [
+    { "t": 0,    "do": "start", "source": ["A", "B"] },
+    { "t": 1800, "do": "levels", "source": "A", "range": [1, 4], "value": 120 },
+    { "t": 1800, "do": "levels", "source": "B", "range": [1, 4], "value": 200 },
+    { "t": 2100, "expect": { "universe": 1, "range": [1, 4], "value": 120, "source": "A" } },
+    { "t": 2200, "note": "Universe {u1}: for the next 2 s source A sends sequence anomalies. Addresses 1-4 must stay at 120 and never show 200." },
+    { "t": 2300, "do": "sequence", "source": "A", "fault": "duplicate" },
+    { "t": 2600, "do": "sequence", "source": "A", "fault": "old", "value": 2 },
+    { "t": 2800, "expect": { "universe": 1, "range": [1, 4], "value": 120, "source": "A" } },
+    { "t": 2900, "do": "sequence", "source": "A", "fault": "old", "value": 20 },
+    { "t": 3100, "expect": { "universe": 1, "range": [1, 4], "value": 120, "source": "A" } },
+    { "t": 3200, "do": "sequence", "source": "A", "fault": "old", "value": 21 },
+    { "t": 3400, "expect": { "universe": 1, "range": [1, 4], "value": 120, "source": "A" } },
+    { "t": 3500, "do": "sequence", "source": "A", "fault": "jump", "value": 150 },
+    { "t": 3800, "do": "sequence", "source": "A", "fault": "drop", "value": 5 },
+    { "t": 4200, "expect": { "universe": 1, "range": [1, 4], "value": 120, "source": "A" } },
+    { "t": 4300, "check": "Did addresses 1-4 stay at 120 during the anomalies, without ever showing 200 or losing source A?" },
+    { "t": 4400, "do": "stop", "source": ["A", "B"] }
+  ]
+}

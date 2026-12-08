@@ -189,7 +189,7 @@ Codice: `CStreamServer` e `sACNSentUniverse` (`src/sacn/sacnsender.*`),
 | G10 | Stop (timeout) e riquadro Source faults visibili solo in modalità test avanzata, come previsto dalla roadmap | A | `transmitwindow::setupSourceFaults()` |
 | G11 | Nessuna fault injection sulle sorgenti nella Multi Universe | A | — |
 
-## Test del ricevitore (R2.5)
+## Test del ricevitore (R2.5, R2.6)
 
 Codice: `src/ui/receivertestwindow.*`, `src/scenario/testsuite.*`, passi `check` e `note` degli
 scenari, `res/testsuite/`. Documento: [test-ricevitore.md](test-ricevitore.md).
@@ -205,10 +205,14 @@ scenari, `res/testsuite/`. Documento: [test-ricevitore.md](test-ricevitore.md).
 | V7 | Universi dei test relativi: l'universo 1 diventa First universe, tutti gli altri universi e indirizzi di sync si spostano dello stesso valore; `{uN}` nei testi | A | `Scenario::retarget()`, `Scenario::text()` |
 | V8 | Destinazione multicast o unicast a un indirizzo, per tutte le sorgenti e i sync master; in unicast il ricevitore di riferimento non si usa | A | `Scenario::retarget()`, `ReceiverTestWindow::runCurrent()` |
 | V9 | Con HTP e LTP entrambi selezionati, prima di un test che richiede l'altra modalità la finestra chiede di cambiare l'impostazione del dispositivo; con una sola, il dispositivo si considera già impostato | A | `ReceiverTestWindow::startNext()` |
-| V10 | Libreria integrata di 14 test (risorse `:/testsuite`), più scenari da una cartella; ordine per nome file | A | `res/testsuite/`, `TestSuite::load()` |
+| V10 | Libreria integrata di 41 test (risorse `:/testsuite`: 14 di base, 27 dal catalogo dei casi limite, R2.6), più scenari da una cartella; ordine per nome file | A | `res/testsuite/`, `TestSuite::load()` |
 | V11 | Domande solo negli stati stabili; i comportamenti a tempo si annunciano con `note` e si chiedono dopo | A | `res/testsuite/*.json` |
 | V12 | Report in Markdown (configurazione, riepilogo, non applicabili, dettagli con risposte, note e valori del ricevitore di riferimento); impostazioni salvate in `QSettings` | A | `ReceiverTestWindow::report()` |
 | V13 | Nella finestra Scenario i `check` sono chiesti con una finestra di dialogo; nel runner sono disattivati per default (saltati) | A | `ScenarioWindow::onCheckRequested()`, `setManualChecks()` |
+| V14 | R2.6: i casi del catalogo `sACN_receiver_casi_limite_1.xlsx` diventano test solo se riproducibili con le azioni esistenti e con esito chiaro; gli altri sono saltati con il motivo (R8, decisione aperta, N, non chiaro, non osservabile, non riproducibile, accensione, configurazione, conflitto) in [test-ricevitore-casi-limite.md](test-ricevitore-casi-limite.md) | A | `res/testsuite/15-41` |
+| V15 | Dove la decisione del catalogo differisce dalla regola del ricevitore di riferimento (D18, D03, PAP-10), il punto ha solo la domanda, formulata secondo il catalogo; le regole del riferimento non cambiano. D04 e D05 differiscono solo nel transitorio: controlli dopo 2,5 s | A | test 16, 17, 18, 24, 25, 28 |
+| V16 | Le 144 combinazioni di Combinazioni_Merge diventano due test (HTP, LTP) con un indirizzo per combinazione; la classe "priorità 1" è realizzata con PAP = 1; in LTP "ultimo cambio A" si ottiene con un valore provvisorio di A e un nuovo cambio dopo B | A | `40-merge-matrix-htp.json`, `41-merge-matrix-ltp.json` |
+| V17 | I casi sui confini della finestra di sequenza sono provati solo come robustezza (livelli invariati), perché le anomalie di sACNView valgono per un pacchetto e quelli seguenti portano gli stessi livelli | A | `34-sequence-winning-source.json` |
 
 ## Test
 
@@ -235,6 +239,11 @@ ordine di impatto stimato:
 7. **P5 — controllo istantaneo** senza finestra di tolleranza.
 8. **K11 — sorgente con il solo 0xDD**: il ricevitore di riferimento la tiene nel merge con gli
    ultimi livelli; un ricevitore che la perde dopo 2,5 s darebbe un risultato diverso.
+9. **Decisioni del catalogo dei casi limite diverse dal riferimento** (R2.6): D18 (priorità di
+   universo 0 = 1), D03 (riprendere un indirizzo con la PAP è un cambio LTP), D09 (al timeout del
+   sync si esce sempre, anche con Force_Synchronization 0: il test 11 verifica il contrario), D11
+   (0xDD sincronizzato), PAP-10 (vedi K11). Da decidere dal proprietario se allineare il
+   ricevitore di riferimento o il catalogo.
 
 ## Modifiche al registro
 
@@ -248,3 +257,4 @@ ordine di impatto stimato:
 | 2 dicembre 2026 | Fase 3c: scelte della fault injection sulle sorgenti (G1-G11), tutte arbitrarie |
 | 2 dicembre 2026 | Salvataggio della configurazione delle finestre Transmit come scenario: P12 aggiornata, P13-P16 nuove, tutte arbitrarie |
 | 8 dicembre 2026 | Test del ricevitore (R2.5): sezione nuova, V1-V13, tutte arbitrarie |
+| 8 dicembre 2026 | Casi limite del catalogo (R2.6): V10 aggiornata, V14-V17 nuove, tutte arbitrarie; voce 9 in "Da rivedere" |

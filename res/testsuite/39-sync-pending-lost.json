@@ -1,0 +1,31 @@
+{
+  "name": "Synchronization: held levels of a terminated or lost source",
+  "description": "A (universe 1) and B (universe 2), both on sync address 3. The sync stops and both change to 200 (held); then A terminates and B stops without Stream_Terminated. The held levels must never be applied: universe 1 goes without source at once, universe 2 after about 2.5 s, and the returning sync applies nothing. Enable Universe Synchronization on the device. Catalog cases SYN-21, SYN-20.",
+  "category": "Synchronization",
+  "requires": ["sync"],
+  "receiver": { "sync": true },
+  "sources": {
+    "A": { "universe": 1, "sync": 3, "forceSync": false, "name": "Receiver test A" },
+    "B": { "universe": 2, "sync": 3, "forceSync": false, "name": "Receiver test B" }
+  },
+  "steps": [
+    { "t": 0,    "do": "start", "source": ["A", "B"] },
+    { "t": 1800, "do": "levels", "source": ["A", "B"], "range": [1, 4], "value": 100 },
+    { "t": 2100, "expect": { "universe": 1, "range": [1, 4], "value": 100, "source": "A" } },
+    { "t": 2100, "expect": { "universe": 2, "range": [1, 4], "value": 100, "source": "B" } },
+    { "t": 2150, "check": "Universes {u1} and {u2}, synchronized on sync address {u3}: do addresses 1-4 show 100 on both?" },
+    { "t": 2200, "note": "The sync stops, both sources change to 200 (held), then A terminates and B stops without Stream_Terminated: {u1} must go without source at once, {u2} after about 2.5 s. 200 must never appear, not even when the sync comes back." },
+    { "t": 2250, "do": "syncFault", "address": 3, "suspended": true },
+    { "t": 2300, "do": "levels", "source": ["A", "B"], "range": [1, 4], "value": 200 },
+    { "t": 2700, "expect": { "universe": 1, "range": [1, 4], "value": 100 } },
+    { "t": 2700, "expect": { "universe": 2, "range": [1, 4], "value": 100 } },
+    { "t": 2800, "do": "stop", "source": "A" },
+    { "t": 2800, "do": "stop", "source": "B", "terminate": false },
+    { "t": 3200, "expect": { "universe": 1, "range": [1, 4], "value": null } },
+    { "t": 6100, "expect": { "universe": 2, "range": [1, 4], "value": null } },
+    { "t": 6150, "do": "syncFault", "address": 3 },
+    { "t": 6500, "expect": { "universe": 1, "range": [1, 4], "value": null } },
+    { "t": 6500, "expect": { "universe": 2, "range": [1, 4], "value": null } },
+    { "t": 6550, "check": "Did {u1} go without source as soon as A terminated and {u2} about 2.5 s after B stopped, without ever showing 200, also after the sync came back?" }
+  ]
+}

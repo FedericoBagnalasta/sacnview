@@ -68,8 +68,8 @@ avviato e riceve datagrammi costruiti nel test tramite `processDatagram()`. Elen
 **Test degli scenari** (fasi 2-4, `tests/test_scenario.cpp`): 9 test del formato JSON, 9 esecuzioni
 su loopback (sorgenti vere in unicast verso `127.0.0.3`, listener alimentati da un socket UDP) e
 2 test della libreria del test del ricevitore (R2.5, [test-ricevitore.md](test-ricevitore.md)):
-`TestSuiteLibrary.ReferenceResultsHold` esegue tutti i 14 test della libreria sul ricevitore di
-riferimento (circa 87 s). Le esecuzioni comprendono i criteri di accettazione di R2 (l'esempio passa in LTP 10 volte di seguito, circa 72 s,
+`TestSuiteLibrary.ReferenceResultsHold` esegue tutti i 41 test della libreria sul ricevitore di
+riferimento (circa 293 s; 87 s prima dei casi limite di R2.6, [test-ricevitore-casi-limite.md](test-ricevitore-casi-limite.md)). Le esecuzioni comprendono i criteri di accettazione di R2 (l'esempio passa in LTP 10 volte di seguito, circa 72 s,
 e fallisce in HTP), di R3 (sync sospeso con Force_Sync 0 e 1), di R4.2 (stop silenzioso dello 0xDD) e di R5 (sorgente vincente in pausa e con Stream_Terminated). Il socket su `127.0.0.3:5568` può subire gli stessi furti di datagrammi dei test
 di pacchetti se un altro programma riceve sACN in unicast. Dettagli in [scenari.md](scenari.md).
 
@@ -87,11 +87,21 @@ fallivano proprio per questo, su un solo pacchetto.
 
 Tutti i test passano in CI (GitHub Actions, `windows-2022`, Qt 6.8.3, MSVC 2022, Debug): 40 test
 di pacchetti, 23 del ricevitore, 20 degli scenari e gli 8 dell'upstream. Lo step dei test dura
-circa 370 s (268 s prima del test del ricevitore, 263 s prima del salvataggio delle finestre
+circa 578 s (370 s prima dei casi limite del catalogo, R2.6; 268 s prima del test del ricevitore, 263 s prima del salvataggio delle finestre
 Transmit, 260 s prima del lock sui buffer,
 230 s prima della fase 3c, 206 s prima della 3b, 175 s prima della 3a, 86 s prima della fase 2, 65 s
 prima della fase 1): circa 72 s sono le 10 esecuzioni del criterio di accettazione di R2 e circa
-87 s i 14 test della libreria del test del ricevitore.
+293 s i 41 test della libreria del test del ricevitore.
+
+Nella prima esecuzione dei casi limite (R2.6) cinque test non passavano sul ricevitore di
+riferimento, per errori dei test: un "cambio" LTP a un valore già presente (28); i test di sync
+aspettavano il rilascio subito dopo la ripresa del sync, che invece parte solo con il pacchetto
+dati successivo (36, 37, 38: ora la sorgente cambia l'indirizzo 512 dopo ogni ripresa); il
+riferimento accetta i livelli di una sorgente partita con il solo 0xDD solo dopo lo 0xDD seguente
+(21: controllo spostato). Il test 41 (matrice LTP) è fallito in due esecuzioni su tre: con circa
+100 passi `levels` allo stesso istante il runner resta indietro e l'ultimo pacchetto di A può
+arrivare dopo il cambio di B, 100 ms più tardi (indirizzi 92, 94, 96 vinti da A). Ora le tre fasi
+dei cambi distano 300-400 ms; nelle due matrici anche 0xDD a 10 Hz e controlli più tardi.
 
 Nelle prime esecuzioni del test del ricevitore (R2.5) fallivano i test dei segnaposto `{uN}`:
 l'espressione regolare aveva perso le barre rovesciate scrivendo il file dalla shell (ora è una

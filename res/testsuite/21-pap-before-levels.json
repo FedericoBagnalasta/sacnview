@@ -1,0 +1,21 @@
+{
+  "name": "New sources: wait for per-address priorities, priorities before levels",
+  "description": "A sends per-address priorities (150) for 2.5 s before its first levels: until then it must not control anything (catalog decision D06), and its levels apply as soon as they arrive (no further wait). B sends no per-address priorities: its levels must not apply for the first 1.5 s. Catalog cases PAP-05, PAP-06, PAP-07; Combinazioni_Stato ST-03, ST-07, ST-08.",
+  "category": "Per-address priority",
+  "requires": ["pap"],
+  "sources": {
+    "A": { "universe": 1, "priority": 100, "priorityMode": "perAddress", "pap": 150, "papRate": 10, "dmxStartDelay": 2500, "name": "Receiver test A" },
+    "B": { "universe": 1, "priority": 100, "name": "Receiver test B" }
+  },
+  "steps": [
+    { "t": 0,    "do": "levels", "source": "A", "range": [1, 4], "value": 200 },
+    { "t": 0,    "do": "levels", "source": "B", "range": [1, 4], "value": 40 },
+    { "t": 0,    "do": "start", "source": ["A", "B"] },
+    { "t": 50,   "note": "Universe {u1}: both sources started with their levels already set. Addresses 1-4: nothing for about 1.5 s, then 40 (B), then 200 (A) about 2.5 s from the start, when A sends its first levels." },
+    { "t": 1000, "expect": { "universe": 1, "range": [1, 4], "value": null } },
+    { "t": 2100, "expect": { "universe": 1, "range": [1, 4], "value": 40, "source": "B" } },
+    { "t": 4000, "expect": { "universe": 1, "range": [1, 4], "value": 200, "source": "A" } },
+    { "t": 4100, "check": "Did addresses 1-4 stay without source for about 1.5 s, then show 40 (B) while A sent only per-address priorities, and do they now show 200 (A, per-address priority 150)?" },
+    { "t": 4200, "do": "stop", "source": ["A", "B"] }
+  ]
+}

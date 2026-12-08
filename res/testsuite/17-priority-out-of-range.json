@@ -1,0 +1,26 @@
+{
+  "name": "Priority 200 is the maximum, priorities above 200 are ignored",
+  "description": "A and B at priority 200 merge normally. Source C at priority 201 must not take control. Then B moves to priority 255: its packets must be ignored (catalog decision D04: discarded, so B is lost within 2.5 s) and A takes over. The sACNView reference receiver excludes out-of-range sources at once, with 'Merge out-of-range Priorities' off (the default). Catalog cases PRI-10, VAL-16.",
+  "category": "Priority",
+  "sources": {
+    "A": { "universe": 1, "priority": 200, "name": "Receiver test A" },
+    "B": { "universe": 1, "priority": 200, "name": "Receiver test B" },
+    "C": { "universe": 1, "priority": 201, "name": "Receiver test C" }
+  },
+  "steps": [
+    { "t": 0,    "do": "start", "source": ["A", "B"] },
+    { "t": 1800, "do": "levels", "source": "A", "range": [1, 4], "value": 50 },
+    { "t": 1900, "do": "levels", "source": "B", "range": [1, 4], "value": 80 },
+    { "t": 2200, "expect": { "universe": 1, "range": [1, 4], "value": 80, "source": "B" } },
+    { "t": 2250, "check": "Universe {u1}: A (50) and B (80, changed last) both at priority 200. Do addresses 1-4 show 80?" },
+    { "t": 2300, "do": "levels", "source": "C", "range": [1, 4], "value": 255 },
+    { "t": 2300, "do": "start", "source": "C" },
+    { "t": 4300, "expect": { "universe": 1, "range": [1, 4], "value": 80, "source": "B" } },
+    { "t": 4350, "check": "Source C sends 255 with priority 201 (out of range). Do addresses 1-4 still show 80?" },
+    { "t": 4400, "note": "B now changes its priority to 255. Within 2.5 s addresses 1-4 must change to 50 (source A)." },
+    { "t": 4500, "do": "priority", "source": "B", "value": 255 },
+    { "t": 7500, "expect": { "universe": 1, "range": [1, 4], "value": 50, "source": "A" } },
+    { "t": 7550, "check": "B's packets now carry priority 255: do addresses 1-4 show 50 (source A)?" },
+    { "t": 7600, "do": "stop", "source": ["A", "B", "C"] }
+  ]
+}

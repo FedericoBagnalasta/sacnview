@@ -14,5 +14,32 @@
         <file>testsuite/12-sync-force.json</file>
         <file>testsuite/13-sequence-anomalies.json</file>
         <file>testsuite/14-preview-data.json</file>
+        <file>testsuite/15-priority-zero.json</file>
+        <file>testsuite/16-priority-zero-vs-one.json</file>
+        <file>testsuite/17-priority-out-of-range.json</file>
+        <file>testsuite/18-pap-vs-universe-priority.json</file>
+        <file>testsuite/19-three-priority-classes.json</file>
+        <file>testsuite/20-short-packets.json</file>
+        <file>testsuite/21-pap-before-levels.json</file>
+        <file>testsuite/22-pap-refresh-fallback.json</file>
+        <file>testsuite/23-pap-release-takeover.json</file>
+        <file>testsuite/24-pap-out-of-range.json</file>
+        <file>testsuite/25-pap-levels-stop.json</file>
+        <file>testsuite/26-pap-loss-cascade.json</file>
+        <file>testsuite/27-ltp-change-sequence.json</file>
+        <file>testsuite/28-ltp-per-address-pap.json</file>
+        <file>testsuite/29-htp-three-sources.json</file>
+        <file>testsuite/30-priority-oscillation.json</file>
+        <file>testsuite/31-priority-takeover-loss.json</file>
+        <file>testsuite/32-terminate-restart-pause.json</file>
+        <file>testsuite/33-two-universes-shared-cid.json</file>
+        <file>testsuite/34-sequence-winning-source.json</file>
+        <file>testsuite/35-sync-addresses.json</file>
+        <file>testsuite/36-sync-mixed-sources.json</file>
+        <file>testsuite/37-sync-two-addresses.json</file>
+        <file>testsuite/38-sync-never-seen.json</file>
+        <file>testsuite/39-sync-pending-lost.json</file>
+        <file>testsuite/40-merge-matrix-htp.json</file>
+        <file>testsuite/41-merge-matrix-ltp.json</file>
     </qresource>
 </RCC>

@@ -1,0 +1,26 @@
+{
+  "name": "Per-address priority: release and take back an address",
+  "description": "A sends levels with per-address priority 0 everywhere: B controls every address and A is not a lost source. A takes address 5 with priority 150, then releases it again with 0. Catalog cases PAP-17, PAP-14, PAP-13.",
+  "category": "Per-address priority",
+  "requires": ["pap"],
+  "sources": {
+    "A": { "universe": 1, "priority": 100, "priorityMode": "perAddress", "pap": 0, "name": "Receiver test A" },
+    "B": { "universe": 1, "priority": 100, "name": "Receiver test B" }
+  },
+  "steps": [
+    { "t": 0,    "do": "start", "source": ["A", "B"] },
+    { "t": 1800, "do": "levels", "source": "A", "range": [1, 8], "value": 200 },
+    { "t": 1800, "do": "levels", "source": "B", "range": [1, 8], "value": 40 },
+    { "t": 2100, "expect": { "universe": 1, "range": [1, 8], "value": 40, "source": "B" } },
+    { "t": 2200, "check": "Universe {u1}: A sends 200 with per-address priority 0 on every address. Do addresses 1-8 show 40 (source B), without the device reporting A as lost?" },
+    { "t": 2300, "do": "pap", "source": "A", "address": 5, "value": 150 },
+    { "t": 2700, "expect": { "universe": 1, "address": 5, "value": 200, "source": "A" } },
+    { "t": 2700, "expect": { "universe": 1, "range": [1, 4], "value": 40, "source": "B" } },
+    { "t": 2700, "expect": { "universe": 1, "range": [6, 8], "value": 40, "source": "B" } },
+    { "t": 2800, "check": "A took address 5 with per-address priority 150: does address 5 show 200 while 1-4 and 6-8 stay at 40?" },
+    { "t": 2900, "do": "pap", "source": "A", "address": 5, "value": 0 },
+    { "t": 3300, "expect": { "universe": 1, "range": [1, 8], "value": 40, "source": "B" } },
+    { "t": 3400, "check": "A released address 5 (per-address priority 0): does it show 40 (source B) again?" },
+    { "t": 3500, "do": "stop", "source": ["A", "B"] }
+  ]
+}

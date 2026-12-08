@@ -1,0 +1,35 @@
+{
+  "name": "HTP with three sources with the same name",
+  "description": "Three sources with the same name (different CIDs, so three sources) at equal priority: the output is always the highest level. The owner goes below another source, two sources have the same level, then the sources disappear one after the other (Stream_Terminated, then timeout). Set the device to HTP merge. Catalog cases MRG-03, MRG-04, MRG-05, MRG-06, SRC-10.",
+  "category": "Merge",
+  "requires": ["htp"],
+  "sources": {
+    "A": { "universe": 1, "priority": 100, "name": "Receiver test" },
+    "B": { "universe": 1, "priority": 100, "name": "Receiver test" },
+    "C": { "universe": 1, "priority": 100, "name": "Receiver test" }
+  },
+  "steps": [
+    { "t": 0,    "do": "start", "source": ["A", "B", "C"] },
+    { "t": 1800, "do": "levels", "source": "A", "range": [1, 4], "value": 10 },
+    { "t": 1800, "do": "levels", "source": "B", "range": [1, 4], "value": 200 },
+    { "t": 1800, "do": "levels", "source": "C", "range": [1, 4], "value": 100 },
+    { "t": 2100, "expect": { "universe": 1, "range": [1, 4], "value": 200, "source": "B" } },
+    { "t": 2150, "check": "Universe {u1}: three sources named 'Receiver test' send 10, 200 and 100. Does the device see three sources, and do addresses 1-4 show 200?" },
+    { "t": 2200, "do": "levels", "source": "B", "range": [1, 4], "value": 20 },
+    { "t": 2500, "expect": { "universe": 1, "range": [1, 4], "value": 100, "source": "C" } },
+    { "t": 2550, "check": "The source at 200 went down to 20: do addresses 1-4 show 100?" },
+    { "t": 2600, "do": "levels", "source": "B", "range": [1, 4], "value": 100 },
+    { "t": 2900, "expect": { "universe": 1, "range": [1, 4], "value": 100 } },
+    { "t": 2950, "check": "Two sources now send the same level 100: do addresses 1-4 show a steady 100?" },
+    { "t": 3000, "do": "levels", "source": "B", "range": [1, 4], "value": 200 },
+    { "t": 3300, "expect": { "universe": 1, "range": [1, 4], "value": 200, "source": "B" } },
+    { "t": 3400, "do": "stop", "source": "B" },
+    { "t": 3800, "expect": { "universe": 1, "range": [1, 4], "value": 100, "source": "C" } },
+    { "t": 3850, "check": "The source at 200 terminated: do addresses 1-4 show 100?" },
+    { "t": 3900, "note": "The source at 100 stops now without Stream_Terminated: after about 2.5 s addresses 1-4 must show 10." },
+    { "t": 4000, "do": "stop", "source": "C", "terminate": false },
+    { "t": 7300, "expect": { "universe": 1, "range": [1, 4], "value": 10, "source": "A" } },
+    { "t": 7350, "check": "Do addresses 1-4 show 10 (the last source left)?" },
+    { "t": 7400, "do": "stop", "source": "A" }
+  ]
+}

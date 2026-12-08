@@ -1,0 +1,24 @@
+{
+  "name": "Per-address priority against universe priority",
+  "description": "A sends per-address priorities (100 on address 1, 150 on 2, 1 on 3), B only its universe priority 100. Address 1: equal priority, HTP. Address 2: A wins with a lower level. Address 3: B wins. Then B goes to universe priority 0: catalog decision D18 (0 counts as 1) makes address 3 a tie (HTP, 80); the sACNView reference receiver, like E1.31, gives A (1 beats 0), so address 3 has no reference check there. Set the device to HTP merge. Catalog cases PAP-20, PAP-16, PAP-11.",
+  "category": "Per-address priority",
+  "requires": ["pap", "htp"],
+  "sources": {
+    "A": { "universe": 1, "priority": 100, "priorityMode": "perAddress", "name": "Receiver test A",
+           "pap": [ { "address": 1, "value": 100 }, { "address": 2, "value": 150 }, { "address": 3, "value": 1 } ] },
+    "B": { "universe": 1, "priority": 100, "name": "Receiver test B" }
+  },
+  "steps": [
+    { "t": 0,    "do": "start", "source": ["A", "B"] },
+    { "t": 1800, "do": "levels", "source": "A", "range": [1, 3], "value": 20 },
+    { "t": 1800, "do": "levels", "source": "B", "range": [1, 3], "value": 80 },
+    { "t": 2100, "expect": { "universe": 1, "address": 1, "value": 80, "source": "B" } },
+    { "t": 2100, "expect": { "universe": 1, "address": 2, "value": 20, "source": "A" } },
+    { "t": 2100, "expect": { "universe": 1, "address": 3, "value": 80, "source": "B" } },
+    { "t": 2200, "check": "Universe {u1}: does address 1 show 80 (per-address 100 = universe 100, HTP), address 2 show 20 (A, per-address 150) and address 3 show 80 (B, 100 beats per-address 1)?" },
+    { "t": 2300, "do": "priority", "source": "B", "value": 0 },
+    { "t": 2700, "expect": { "universe": 1, "range": [1, 2], "value": 20, "source": "A" } },
+    { "t": 2800, "check": "B lowered its universe priority to 0. Addresses 1-2 must show 20 (A). With decision D18 (universe priority 0 counts as 1) address 3 is a tie between A's per-address priority 1 and B, so HTP gives 80. Do addresses 1-2 show 20 and address 3 show 80?" },
+    { "t": 2900, "do": "stop", "source": ["A", "B"] }
+  ]
+}

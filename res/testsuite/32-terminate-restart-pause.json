@@ -1,0 +1,28 @@
+{
+  "name": "Restart after Stream_Terminated, silence and return",
+  "description": "A (priority 100, level 150) over B (priority 50, level 30). A terminates and restarts 1 s later with the same CID: it is a new source (catalog decision D15), B shows at once and A comes back. Then A goes silent for 4 s without Stream_Terminated: still valid before 2.5 s, lost after, back as a new source when it resumes. Catalog cases TMO-06, TMO-01, SEQ-15; Combinazioni_Stato ST-20.",
+  "category": "Source loss",
+  "sources": {
+    "A": { "universe": 1, "priority": 100, "name": "Receiver test A" },
+    "B": { "universe": 1, "priority": 50, "name": "Receiver test B" }
+  },
+  "steps": [
+    { "t": 0,     "do": "start", "source": ["A", "B"] },
+    { "t": 1800,  "do": "levels", "source": "A", "range": [1, 4], "value": 150 },
+    { "t": 1800,  "do": "levels", "source": "B", "range": [1, 4], "value": 30 },
+    { "t": 2100,  "expect": { "universe": 1, "range": [1, 4], "value": 150, "source": "A" } },
+    { "t": 2150,  "check": "Universe {u1}: do addresses 1-4 show 150 (source A)?" },
+    { "t": 2200,  "note": "A terminates (Stream_Terminated) and restarts 1 s later with the same CID: addresses 1-4 must show 30 (B) at once, then 150 again within about 1.5 s of the restart." },
+    { "t": 2300,  "do": "terminateResume", "source": "A", "gap": 1000 },
+    { "t": 2700,  "expect": { "universe": 1, "range": [1, 4], "value": 30, "source": "B" } },
+    { "t": 5300,  "expect": { "universe": 1, "range": [1, 4], "value": 150, "source": "A" } },
+    { "t": 5350,  "check": "Did addresses 1-4 change to 30 at the termination and back to 150 after A restarted?" },
+    { "t": 5400,  "note": "A goes silent for 4 s without Stream_Terminated: addresses 1-4 must stay at 150 for about 2.5 s, then show 30, then 150 again after A resumes." },
+    { "t": 5500,  "do": "pause", "source": "A", "ms": 4000 },
+    { "t": 7400,  "expect": { "universe": 1, "range": [1, 4], "value": 150, "source": "A" } },
+    { "t": 8800,  "expect": { "universe": 1, "range": [1, 4], "value": 30, "source": "B" } },
+    { "t": 11500, "expect": { "universe": 1, "range": [1, 4], "value": 150, "source": "A" } },
+    { "t": 11550, "check": "Did addresses 1-4 stay at 150 for about 2.5 s of silence, change to 30, and return to 150 after A resumed?" },
+    { "t": 11600, "do": "stop", "source": ["A", "B"] }
+  ]
+}

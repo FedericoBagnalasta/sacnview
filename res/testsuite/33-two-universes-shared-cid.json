@@ -1,0 +1,29 @@
+{
+  "name": "One source on two universes with different priorities",
+  "description": "Source A (one CID) sends on universe 1 with priority 100 and on universe 2 with priority 180; source B (another CID) on both with 150. Each universe is merged on its own: B wins universe 1, A universe 2. A change on universe 1 does not touch universe 2, and when A stops on universe 1 only, universe 2 keeps A. Catalog cases SRC-11, MRG-17, TMO-10, SEQ-10.",
+  "category": "Priority",
+  "sources": {
+    "A1": { "universe": 1, "priority": 100, "cid": "5c7a1e2b-1d6f-4c3e-9a51-0b8f3e2d4a61", "name": "Receiver test A" },
+    "A2": { "universe": 2, "priority": 180, "cid": "5c7a1e2b-1d6f-4c3e-9a51-0b8f3e2d4a61", "name": "Receiver test A" },
+    "B1": { "universe": 1, "priority": 150, "cid": "9e4d2c1b-7a3f-4b8e-8c2d-6f1a0e9b3c75", "name": "Receiver test B" },
+    "B2": { "universe": 2, "priority": 150, "cid": "9e4d2c1b-7a3f-4b8e-8c2d-6f1a0e9b3c75", "name": "Receiver test B" }
+  },
+  "steps": [
+    { "t": 0,    "do": "start", "source": ["A1", "A2", "B1", "B2"] },
+    { "t": 1800, "do": "levels", "source": ["A1", "A2"], "range": [1, 4], "value": 200 },
+    { "t": 1800, "do": "levels", "source": ["B1", "B2"], "range": [1, 4], "value": 40 },
+    { "t": 2100, "expect": { "universe": 1, "range": [1, 4], "value": 40, "source": "B1" } },
+    { "t": 2100, "expect": { "universe": 2, "range": [1, 4], "value": 200, "source": "A2" } },
+    { "t": 2150, "check": "Do addresses 1-4 show 40 on {u1} (B: 150 beats A's 100) and 200 on {u2} (A: 180 beats 150)?" },
+    { "t": 2200, "do": "levels", "source": "B1", "range": [1, 4], "value": 60 },
+    { "t": 2500, "expect": { "universe": 1, "range": [1, 4], "value": 60, "source": "B1" } },
+    { "t": 2500, "expect": { "universe": 2, "range": [1, 4], "value": 200, "source": "A2" } },
+    { "t": 2550, "check": "B changed to 60 on {u1} only: does {u1} show 60 and {u2} still 200?" },
+    { "t": 2600, "note": "A stops on {u1} only, without Stream_Terminated: {u2} must keep showing 200 (source A)." },
+    { "t": 2700, "do": "stop", "source": "A1", "terminate": false },
+    { "t": 6000, "expect": { "universe": 1, "range": [1, 4], "value": 60, "source": "B1" } },
+    { "t": 6000, "expect": { "universe": 2, "range": [1, 4], "value": 200, "source": "A2" } },
+    { "t": 6050, "check": "More than 2.5 s after A stopped on {u1}: does {u2} still show 200 (source A) and {u1} 60?" },
+    { "t": 6100, "do": "stop", "source": ["A2", "B1", "B2"] }
+  ]
+}

@@ -1,0 +1,37 @@
+{
+  "name": "Priority changing quickly",
+  "description": "A (level 200) alternates its universe priority between 150 and 100, first every 0.5 s and then every 50 ms; B has priority 120 (level 40). The output must follow the latest packet of A, with no filtering or memory of the previous priority, and end on A. Catalog case PRI-06.",
+  "category": "Priority",
+  "sources": {
+    "A": { "universe": 1, "priority": 100, "name": "Receiver test A" },
+    "B": { "universe": 1, "priority": 120, "name": "Receiver test B" }
+  },
+  "steps": [
+    { "t": 0,    "do": "start", "source": ["A", "B"] },
+    { "t": 1800, "do": "levels", "source": "A", "range": [1, 4], "value": 200 },
+    { "t": 1800, "do": "levels", "source": "B", "range": [1, 4], "value": 40 },
+    { "t": 2100, "expect": { "universe": 1, "range": [1, 4], "value": 40, "source": "B" } },
+    { "t": 2150, "check": "Universe {u1}: A has priority 100 and B 120. Do addresses 1-4 show 40 (source B)?" },
+    { "t": 2200, "note": "A now alternates its priority between 150 and 100, every 0.5 s and then every 50 ms. Addresses 1-4 must follow (200 when A is at 150, 40 when at 100) and end on 200." },
+    { "t": 2300, "do": "priority", "source": "A", "value": 150 },
+    { "t": 2600, "expect": { "universe": 1, "range": [1, 4], "value": 200, "source": "A" } },
+    { "t": 2800, "do": "priority", "source": "A", "value": 100 },
+    { "t": 3100, "expect": { "universe": 1, "range": [1, 4], "value": 40, "source": "B" } },
+    { "t": 3300, "do": "priority", "source": "A", "value": 150 },
+    { "t": 3600, "expect": { "universe": 1, "range": [1, 4], "value": 200, "source": "A" } },
+    { "t": 3800, "do": "priority", "source": "A", "value": 100 },
+    { "t": 4100, "expect": { "universe": 1, "range": [1, 4], "value": 40, "source": "B" } },
+    { "t": 4200, "do": "priority", "source": "A", "value": 150 },
+    { "t": 4250, "do": "priority", "source": "A", "value": 100 },
+    { "t": 4300, "do": "priority", "source": "A", "value": 150 },
+    { "t": 4350, "do": "priority", "source": "A", "value": 100 },
+    { "t": 4400, "do": "priority", "source": "A", "value": 150 },
+    { "t": 4450, "do": "priority", "source": "A", "value": 100 },
+    { "t": 4500, "do": "priority", "source": "A", "value": 150 },
+    { "t": 4550, "do": "priority", "source": "A", "value": 100 },
+    { "t": 4600, "do": "priority", "source": "A", "value": 150 },
+    { "t": 5000, "expect": { "universe": 1, "range": [1, 4], "value": 200, "source": "A" } },
+    { "t": 5050, "check": "Did addresses 1-4 follow the priority changes of A, and do they now show 200 (A at priority 150)?" },
+    { "t": 5100, "do": "stop", "source": ["A", "B"] }
+  ]
+}

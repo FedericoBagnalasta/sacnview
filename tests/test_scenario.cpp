@@ -916,7 +916,7 @@ TEST(TestSuiteLibrary, FilesAreValid)
     QStringList errors;
     const auto tests = TestSuite::load(QStringLiteral(TESTSUITE_DIR), QStringLiteral("Other"), errors);
     EXPECT_TRUE(errors.isEmpty()) << errors.join(QLatin1Char('\n')).toStdString();
-    EXPECT_EQ(14u, tests.size());
+    EXPECT_EQ(41u, tests.size());
 
     QFile qrc(QStringLiteral(TESTSUITE_DIR "/../testsuite.qrc"));
     ASSERT_TRUE(qrc.open(QIODevice::ReadOnly));

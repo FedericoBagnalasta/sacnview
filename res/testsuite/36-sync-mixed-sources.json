@@ -1,0 +1,34 @@
+{
+  "name": "Synchronization: synchronized and unsynchronized source together",
+  "description": "A (sync address 3) controls addresses 1-4, B (no sync) addresses 5-8, at equal priority. Both start with their levels already set: neither may control anything before the 1.5 s wait for per-address priorities, even with sync packets arriving. While A's sync is interrupted B follows at once and A stays at its old levels; of A's two changes only the last one is applied when the sync comes back (one held packet per source, catalog decision D10). After each return of the sync, the source changes address 512 slightly, so that a data packet (and with it the sync, which sACNView sends after the data) goes out at once. Enable Universe Synchronization and HTP merge on the device. Catalog cases INT-04, INT-08, SYN-07, SYN-17; Combinazioni_Sync SY-11.",
+  "category": "Synchronization",
+  "requires": ["sync", "htp"],
+  "receiver": { "sync": true },
+  "sources": {
+    "A": { "universe": 1, "sync": 3, "forceSync": false, "name": "Receiver test A" },
+    "B": { "universe": 1, "name": "Receiver test B" }
+  },
+  "steps": [
+    { "t": 0,    "do": "levels", "source": "A", "range": [1, 4], "value": 100 },
+    { "t": 0,    "do": "levels", "source": "B", "range": [5, 8], "value": 100 },
+    { "t": 0,    "do": "start", "source": ["A", "B"] },
+    { "t": 50,   "note": "Universe {u1}: both sources started with their levels already set. Addresses 1-8 must stay without source for about 1.5 s." },
+    { "t": 1000, "expect": { "universe": 1, "range": [1, 8], "value": null } },
+    { "t": 2100, "expect": { "universe": 1, "range": [1, 4], "value": 100, "source": "A" } },
+    { "t": 2100, "expect": { "universe": 1, "range": [5, 8], "value": 100, "source": "B" } },
+    { "t": 2150, "check": "Did addresses 1-8 stay without source for about 1.5 s, and do 1-4 (A, synchronized on {u3}) and 5-8 (B, not synchronized) now show 100?" },
+    { "t": 2200, "note": "A's sync packets stop for about 1.2 s while both sources change twice (150, then 180): 5-8 must follow at once, 1-4 must stay at 100 and go directly to 180 when the sync comes back." },
+    { "t": 2250, "do": "syncFault", "address": 3, "suspended": true },
+    { "t": 2300, "do": "levels", "source": "A", "range": [1, 4], "value": 150 },
+    { "t": 2300, "do": "levels", "source": "B", "range": [5, 8], "value": 150 },
+    { "t": 2500, "do": "levels", "source": "A", "range": [1, 4], "value": 180 },
+    { "t": 2500, "do": "levels", "source": "B", "range": [5, 8], "value": 180 },
+    { "t": 2800, "expect": { "universe": 1, "range": [1, 4], "value": 100 } },
+    { "t": 2800, "expect": { "universe": 1, "range": [5, 8], "value": 180, "source": "B" } },
+    { "t": 3450, "do": "syncFault", "address": 3 },
+    { "t": 3500, "do": "levels", "source": "A", "address": 512, "value": 1 },
+    { "t": 3800, "expect": { "universe": 1, "range": [1, 8], "value": 180 } },
+    { "t": 3850, "check": "Did 5-8 follow at once while 1-4 stayed at 100 until the sync came back, and do 1-8 now show 180 (A's 150 never shown)?" },
+    { "t": 3900, "do": "stop", "source": ["A", "B"] }
+  ]
+}

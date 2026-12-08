@@ -1,0 +1,38 @@
+{
+  "name": "Per-address priority: gaps, fallback and universe priority",
+  "description": "A sends per-address priorities 10 times a second (150 on 1-4, 0 on 5-8); B has universe priority 120. A gap of 1.5 s must change nothing; a gap of 3.5 s makes A fall back to its universe priority (100) after 2.5 s, and the priorities apply again at once when they return. While they are valid, A's universe priority (raised to 200) has no effect; when they stop, A takes every address with priority 200, also those it had released with 0. Catalog cases PAP-19, PAP-09, PAP-15; Combinazioni_Stato ST-12.",
+  "category": "Per-address priority",
+  "requires": ["pap"],
+  "sources": {
+    "A": { "universe": 1, "priority": 100, "priorityMode": "perAddress", "papRate": 10, "name": "Receiver test A",
+           "pap": [ { "range": [1, 4], "value": 150 }, { "range": [5, 8], "value": 0 } ] },
+    "B": { "universe": 1, "priority": 120, "name": "Receiver test B" }
+  },
+  "steps": [
+    { "t": 0,     "do": "start", "source": ["A", "B"] },
+    { "t": 1800,  "do": "levels", "source": "A", "range": [1, 8], "value": 200 },
+    { "t": 1800,  "do": "levels", "source": "B", "range": [1, 8], "value": 40 },
+    { "t": 2100,  "expect": { "universe": 1, "range": [1, 4], "value": 200, "source": "A" } },
+    { "t": 2100,  "expect": { "universe": 1, "range": [5, 8], "value": 40, "source": "B" } },
+    { "t": 2150,  "check": "Universe {u1}: do addresses 1-4 show 200 (A, per-address priority 150) and 5-8 show 40 (B; A has per-address priority 0 there)?" },
+    { "t": 2200,  "note": "A now interrupts its per-address priorities twice: for 1.5 s (nothing must change), then for 3.5 s (addresses 1-4 must change to 40 after about 2.5 s and go back to 200 as soon as the priorities return)." },
+    { "t": 2300,  "do": "papSuspend", "source": "A", "value": true },
+    { "t": 3500,  "expect": { "universe": 1, "range": [1, 4], "value": 200, "source": "A" } },
+    { "t": 3800,  "do": "papSuspend", "source": "A", "value": false },
+    { "t": 4200,  "expect": { "universe": 1, "range": [1, 4], "value": 200, "source": "A" } },
+    { "t": 4300,  "do": "papSuspend", "source": "A", "value": true },
+    { "t": 7300,  "expect": { "universe": 1, "range": [1, 4], "value": 40, "source": "B" } },
+    { "t": 7800,  "do": "papSuspend", "source": "A", "value": false },
+    { "t": 8200,  "expect": { "universe": 1, "range": [1, 4], "value": 200, "source": "A" } },
+    { "t": 8300,  "check": "Did addresses 1-4 stay at 200 during the 1.5 s gap, change to 40 during the 3.5 s gap, and do they show 200 again now?" },
+    { "t": 8400,  "do": "priority", "source": "A", "value": 200 },
+    { "t": 8800,  "expect": { "universe": 1, "range": [1, 4], "value": 200, "source": "A" } },
+    { "t": 8800,  "expect": { "universe": 1, "range": [5, 8], "value": 40, "source": "B" } },
+    { "t": 8900,  "check": "A raised its universe priority to 200 while its per-address priorities are valid: are addresses 5-8 still at 40 (source B)?" },
+    { "t": 9000,  "note": "A stops its per-address priorities again: after about 2.5 s it uses its universe priority 200 and takes addresses 5-8 too (200)." },
+    { "t": 9100,  "do": "papSuspend", "source": "A", "value": true },
+    { "t": 12100, "expect": { "universe": 1, "range": [1, 8], "value": 200, "source": "A" } },
+    { "t": 12200, "check": "Do addresses 1-8 all show 200 (A at universe priority 200, also on the addresses it had released with per-address priority 0)?" },
+    { "t": 12300, "do": "stop", "source": ["A", "B"] }
+  ]
+}
