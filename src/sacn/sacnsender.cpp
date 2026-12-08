@@ -156,6 +156,14 @@ void sACNSentUniverse::stopSending(bool terminate)
 
     if (m_papHandoverTimer) m_papHandoverTimer->stop();
     if (m_dmxStartTimer) m_dmxStartTimer->stop();
+    // The transmit timeout belongs to this transmission: a timer left running would stop the next
+    // one (startSending() creates a new timer) before its own timeout
+    if (m_checkTimeoutTimer)
+    {
+        m_checkTimeoutTimer->stop();
+        m_checkTimeoutTimer->deleteLater();
+        m_checkTimeoutTimer = Q_NULLPTR;
+    }
     // Fault injection suspensions end with the transmission
     m_dmxSuspended = m_papSuspended = false;
 
@@ -221,7 +229,9 @@ void sACNSentUniverse::setLevelRange(quint16 start, quint16 end, quint8 value)
 void sACNSentUniverse::setLevel(const quint8 * data, int len, int start)
 {
     Q_ASSERT((start + len) <= DMX_SLOT_MAX);
-    len = qMin(len, static_cast<decltype(len)>(m_slotCount));
+    // Never past the slots of the packet (start > 0 leaves fewer of them)
+    if (start < 0 || start >= m_slotCount || len <= 0) return;
+    len = qMin(len, static_cast<decltype(len)>(m_slotCount) - start);
     if (isSending())
     {
         CStreamServer::getInstance()->editUniverse(m_handle, m_slotData, [&]() {
@@ -255,7 +265,8 @@ void sACNSentUniverse::setVerticalBar(quint16 index, quint8 level)
             memset(m_slotData, 0, m_slotCount);
             for (int i = 0; i < 16; i++)
             {
-                m_slotData[(i * 32) + index] = level;
+                // The buffer holds only m_slotCount slots
+                if ((i * 32) + index < m_slotCount) m_slotData[(i * 32) + index] = level;
             }
             return true;
         });
@@ -270,7 +281,9 @@ void sACNSentUniverse::setHorizontalBar(quint16 index, quint8 level)
     {
         CStreamServer::getInstance()->editUniverse(m_handle, m_slotData, [&]() {
             memset(m_slotData, 0, m_slotCount);
-            memset(m_slotData + 32 * index, level, 32);
+            // The buffer holds only m_slotCount slots
+            const int first = 32 * index;
+            if (first < m_slotCount) memset(m_slotData + first, level, std::min(32, m_slotCount - first));
             return true;
         });
     }
@@ -360,7 +373,7 @@ void sACNSentUniverse::setPapRate(float hz)
 {
     m_papRate = std::max(0.0f, hz);
     if (!m_isSending || !m_priorityActive) return;
-    CStreamServer::getInstance()->setKeepAliveRate(m_priorityHandle, m_papRate > 0 ? m_papRate : E1_11::MIN_REFRESH_RATE_HZ);
+    CStreamServer::getInstance()->setKeepAliveRate(m_priorityHandle, effectivePapRate());
 }
 
 void sACNSentUniverse::pause(int ms)
@@ -421,7 +434,7 @@ void sACNSentUniverse::createPriorityUniverse()
         effectivePapSlotCount(),
         m_perChannelPriorities,
         m_priorityHandle,
-        m_papRate > 0 ? m_papRate : E1_11::MIN_REFRESH_RATE_HZ,
+        effectivePapRate(),
         m_maxSendFreq,
         unicastAddress,
         m_version);

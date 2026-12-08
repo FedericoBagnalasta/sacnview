@@ -1479,3 +1479,109 @@ TEST_F(SenderPackets, PrioritiesNeverMixedInOnePacket)
         if (!payloadFlat(p, 50) && !payloadFlat(p, 150)) ++mixed;
     EXPECT_EQ(0, mixed) << "0xDD packets with part of two sets, out of " << dd.size();
 }
+
+// -------------------------------------------------------------------------------------------
+// Review fixes
+// -------------------------------------------------------------------------------------------
+
+// The transmit timeout of a stopped transmission does not stop the next one
+TEST_F(SenderPackets, TransmitTimeoutRestartsWithTheSource)
+{
+    struct RestoreTimeout
+    {
+        ~RestoreTimeout() { Preferences::Instance().SetNumSecondsOfSacn(0); }
+    } restore;
+    Preferences::Instance().SetNumSecondsOfSacn(1);
+
+    auto & s = makeSource(3901);
+    s.startSending();
+    m_capture->pump(500);
+    s.stopSending();
+    s.startSending();
+    // The first timer (if left running) would fire 1 s after the first start, i.e. now + 500 ms
+    m_capture->pump(700);
+    EXPECT_TRUE(s.isSending()) << "stopped by the timeout of the previous transmission";
+    // Its own timeout still applies
+    m_capture->pump(600);
+    EXPECT_FALSE(s.isSending());
+}
+
+// A 0xDD keep-alive rate above the maximum rate of the source is capped at that maximum, also when
+// set before Start (it fell back to the E1.11 minimum rate of 1 Hz)
+TEST_F(SenderPackets, PapRateAboveMaxFpsIsCapped)
+{
+    auto & s = makeSource(3902);
+    auto pap = papPattern(150, 100);
+    s.setPerChannelPriorities(pap.data());
+    s.setPriorityMode(PriorityMode::PER_ADDRESS);
+    s.setSendFrequency(E131_DATA_KEEP_ALIVE_FREQUENCY, 20);
+    s.setPapRate(40);
+    s.startSending();
+    m_capture->pump(300);
+    const qint64 from = m_capture->now();
+    m_capture->pump(1000);
+    const qint64 to = m_capture->now();
+
+    const auto dd = dataOf(s, STARTCODE_PRIORITY);
+    const auto inWindow = std::count_if(dd.begin(), dd.end(), [&](const Packet & p) { return p.t >= from && p.t <= to; });
+    EXPECT_GE(inWindow, 12) << "0xDD packets in 1 s, expected about 20";
+    EXPECT_LE(inWindow, 24) << "0xDD packets in 1 s, expected about 20";
+}
+
+// Bar effects and setLevel with an offset stay inside the slots of a short packet
+TEST_F(SenderPackets, LevelWritesStayInsideShortPackets)
+{
+    auto & s = makeSource(3903);
+    s.setSlotCount(100);
+    s.startSending();
+    m_capture->pump(200);
+
+    s.setVerticalBar(static_cast<quint16>(31), static_cast<quint8>(255)); // slots 31, 63, 95 (127... are outside)
+    m_capture->pump(200);
+    auto dmx = dataOf(s, STARTCODE_DMX);
+    ASSERT_FALSE(dmx.empty());
+    ASSERT_EQ(100, dmx.back().payload.size());
+    EXPECT_EQ(255, static_cast<quint8>(dmx.back().payload[95]));
+    EXPECT_EQ(0, static_cast<quint8>(dmx.back().payload[99]));
+
+    s.setHorizontalBar(static_cast<quint16>(3), static_cast<quint8>(200)); // slots 96-127: only 96-99 exist
+    m_capture->pump(200);
+    dmx = dataOf(s, STARTCODE_DMX);
+    ASSERT_EQ(100, dmx.back().payload.size());
+    EXPECT_EQ(200, static_cast<quint8>(dmx.back().payload[96]));
+    EXPECT_EQ(200, static_cast<quint8>(dmx.back().payload[99]));
+    EXPECT_EQ(0, static_cast<quint8>(dmx.back().payload[95]));
+
+    std::array<quint8, 50> data;
+    for (size_t i = 0; i < data.size(); ++i) data[i] = static_cast<quint8>(i + 1);
+    s.setLevel(data.data(), static_cast<int>(data.size()), 90); // only slots 90-99
+    m_capture->pump(200);
+    dmx = dataOf(s, STARTCODE_DMX);
+    ASSERT_EQ(100, dmx.back().payload.size());
+    EXPECT_EQ(1, static_cast<quint8>(dmx.back().payload[90]));
+    EXPECT_EQ(10, static_cast<quint8>(dmx.back().payload[99]));
+}
+
+// The sync master keeps its rate also when 1000 / rate is not a whole number of milliseconds
+// (400 Hz: a 3 ms timer gave 333 Hz)
+TEST_F(SenderPackets, SyncMasterRateNotRoundedToMilliseconds)
+{
+    constexpr quint16 kSync = 1510;
+    sACNSyncMaster master;
+    master.setAddress(kSync);
+    master.setDestination(kLoopback1);
+    master.setRateHz(400);
+    const qint64 t0 = m_capture->now();
+    master.start();
+    m_capture->pump(2000);
+    master.stop();
+    const qint64 t1 = m_capture->now();
+    m_capture->pump(100);
+
+    const auto syncs = syncsOf(kSync);
+    const double seconds = static_cast<double>(t1 - t0) / 1000.0;
+    const double rate = static_cast<double>(syncs.size()) / seconds;
+    EXPECT_GE(rate, 355.0); // a 3 ms timer gave 333 Hz
+    EXPECT_LE(rate, 430.0);
+    expectContinuousSequence(syncs);
+}

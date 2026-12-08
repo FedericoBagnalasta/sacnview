@@ -31,7 +31,7 @@ controlli valgono anche durante la trasmissione.
 | **Suspend 0xDD priorities** | Lo 0xDD si ferma in silenzio, senza il passaggio a valori piatti; i livelli continuano. Ripreso, parte subito | ritorno alla priorità della sorgente dopo il timeout dello 0xDD (2,5 s) |
 | **0x00 start delay** | Allo Start i livelli aspettano il tempo indicato (fino a 10 s): lo 0xDD esce per primo | attesa dello 0xDD (1,5 s nel ricevitore di riferimento) |
 | **0xDD slot count** | Lo 0xDD ha uno Slot Count diverso dai livelli (0 = uguale). Cambiato durante la trasmissione, il flusso 0xDD riparte senza Stream_Terminated | indirizzi senza priorità o senza livelli |
-| **0xDD keep-alive rate** | Frequenza di ripetizione dello 0xDD senza cambi (predefinita 1 Hz, fino a 100 Hz); i cambi partono comunque subito | ricevitori sensibili alla frequenza dello 0xDD |
+| **0xDD keep-alive rate** | Frequenza di ripetizione dello 0xDD senza cambi (predefinita 1 Hz, fino a 100 Hz, comunque non oltre il Max FPS della sorgente); i cambi partono comunque subito | ricevitori sensibili alla frequenza dello 0xDD |
 
 Gli altri due casi della roadmap c'erano già:
 
@@ -51,7 +51,7 @@ livelli sospesi manda comunque i 3 Stream_Terminated.
 |---|---|---|
 | sorgente | `dmxStartDelay` (ms, 0-10000) | ritardo dello 0x00 all'avvio |
 | sorgente | `papSlotCount` (0-512, 0 = come `slotCount`) | Slot Count dello 0xDD |
-| sorgente | `papRate` (Hz, 0-100, 0 = predefinita) | keep-alive dello 0xDD |
+| sorgente | `papRate` (Hz, 0-100, 0 = predefinita; non oltre Max FPS) | keep-alive dello 0xDD |
 | sorgente e azione `pap` | `value` fino a 255 | priorità per indirizzo non valide |
 | azione | `papSuspend` (`source`, `value`) | sospende o riprende lo 0xDD |
 | azione | `dmxSuspend` (`source`, `value`) | sospende o riprende lo 0x00 |
@@ -99,6 +99,7 @@ modificata perché le regole del ricevitore si cambiano solo su decisione del pr
 ## Limiti
 
 - Il riquadro Advanced PAP non c'è nella Multi Universe.
+- La frequenza dello 0xDD non supera il Max FPS della sorgente (fino a R2.7, impostata prima dello Start oltre Max FPS, ricadeva a 1 Hz: [correzioni-review.md](correzioni-review.md)).
 - La finestra Multi Universe non salva Priority Mode né priorità per indirizzo (come le altre
   colonne).
 - Verificato solo in CI, non con un ricevitore reale.

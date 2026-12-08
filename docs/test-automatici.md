@@ -85,9 +85,9 @@ fallivano proprio per questo, su un solo pacchetto.
 
 ## Esito
 
-Tutti i test passano in CI (GitHub Actions, `windows-2022`, Qt 6.8.3, MSVC 2022, Debug): 40 test
+Tutti i test passano in CI (GitHub Actions, `windows-2022`, Qt 6.8.3, MSVC 2022, Debug): 44 test
 di pacchetti, 23 del ricevitore, 20 degli scenari e gli 8 dell'upstream. Lo step dei test dura
-circa 578 s (370 s prima dei casi limite del catalogo, R2.6; 268 s prima del test del ricevitore, 263 s prima del salvataggio delle finestre
+circa 585 s (578 s prima delle correzioni di R2.7, 370 s prima dei casi limite del catalogo, R2.6; 268 s prima del test del ricevitore, 263 s prima del salvataggio delle finestre
 Transmit, 260 s prima del lock sui buffer,
 230 s prima della fase 3c, 206 s prima della 3b, 175 s prima della 3a, 86 s prima della fase 2, 65 s
 prima della fase 1): circa 72 s sono le 10 esecuzioni del criterio di accettazione di R2 e circa
@@ -140,6 +140,7 @@ turno nel `TickLoop` ([lock-buffer-trasmissione.md](lock-buffer-trasmissione.md)
   comportamento c'era già nell'upstream per i livelli. Ora le scritture avvengono sotto lo stesso
   lock del `TickLoop` (`CStreamServer::editUniverse()`); test `LevelsNeverMixedInOnePacket` e
   `PrioritiesNeverMixedInOnePacket`. Dettagli in [lock-buffer-trasmissione.md](lock-buffer-trasmissione.md).
+- **Errori trovati dalla code review (corretti, R2.7).** Timer del timeout di trasmissione non fermato allo stop, frequenza dello 0xDD oltre Max FPS ricaduta a 1 Hz, scritture oltre il buffer con meno di 512 slot, sync master arrotondato al millisecondo: test `TransmitTimeoutRestartsWithTheSource`, `PapRateAboveMaxFpsIsCapped`, `LevelWritesStayInsideShortPackets`, `SyncMasterRateNotRoundedToMilliseconds`. Dettagli in [correzioni-review.md](correzioni-review.md).
 - **Overload di `setLevel()`**: `setLevel(0, 77)` chiama `setLevel(const quint8 * data, int len)`
   con `data = nullptr` (0 è una costante puntatore nullo), non `setLevel(quint16, quint8)`, e va
   in crash. Nei test si usano tipi espliciti; nel codice dell'applicazione le chiamate passano

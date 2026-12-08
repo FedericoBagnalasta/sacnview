@@ -64,7 +64,7 @@ Voci piccole e indipendenti, da fare anche prima di R1/R2. Stato dopo la fase 1:
 2. **Fase 1** — Quick win + R1 (ricevitore di riferimento) (completata; R3.1 fatto nella fase 3a).
 3. **Fase 2** — R2 (sequencer), usando R1 per verificare gli scenari su loopback (completata; il salvataggio della configurazione delle finestre Transmit è arrivato dopo la fase 3).
 4. **Fase 3** — R3, R4, R5 (le azioni di fault injection diventano anche azioni dello scenario), in tre commit: 3a R3, 3b R4 e 3c R5, tutte completate.
-5. **Fase 4** — R2.5 test guidati del ricevitore (fatto, [test-ricevitore.md](test-ricevitore.md)) e R2.6 casi limite del catalogo (fatto, [test-ricevitore-casi-limite.md](test-ricevitore-casi-limite.md)); poi R8 (pacchetti malformati), R9 e R10. R7 è in parte coperta dai report di R2.4 e R2.5; R6 rimandata, possibile in futuro.
+5. **Fase 4** — R2.5 test guidati del ricevitore (fatto, [test-ricevitore.md](test-ricevitore.md)), R2.6 casi limite del catalogo (fatto, [test-ricevitore-casi-limite.md](test-ricevitore-casi-limite.md)) e R2.7 correzioni dalla code review (fatto, [correzioni-review.md](correzioni-review.md)); poi R8 (pacchetti malformati), R9 e R10. R7 è in parte coperta dai report di R2.4 e R2.5; R6 rimandata, possibile in futuro.
 
 ---
 
@@ -157,6 +157,7 @@ scelte sono in [scelte-implementative.md](scelte-implementative.md), sezione "Sc
 | R2.4 Salvataggio della configurazione delle finestre Transmit come scenario | fatto (pulsante From Transmit... nella finestra Scenario, [scenario-da-transmit.md](scenario-da-transmit.md)) |
 | R2.5 Test guidati del ricevitore: finestra Receiver Test, passi `check` e `note`, libreria di test per funzione del dispositivo, report Markdown | fatto (8 dicembre 2026, [test-ricevitore.md](test-ricevitore.md)) |
 | R2.6 Casi limite del catalogo `sACN_receiver_casi_limite_1.xlsx` nella libreria del test del ricevitore (27 test, matrici delle 144 combinazioni di merge) | fatto (8 dicembre 2026, [test-ricevitore-casi-limite.md](test-ricevitore-casi-limite.md)); i casi saltati per pacchetti malformati passano a R8, quelli che dipendono da N o da decisioni aperte restano in attesa |
+| R2.7 Correzioni dalla code review del branch (timeout di trasmissione, un runner alla volta, frequenza dello 0xDD, scritture oltre il buffer, sync master) | fatto (8 dicembre 2026, [correzioni-review.md](correzioni-review.md)) |
 | Azioni di fault injection | R3 fatto (fase 3a: `syncFault`, `syncSkip`, `syncMaster`); R4 fatto (fase 3b: `papSuspend`, `dmxSuspend`, chiavi PAP delle sorgenti); R5 fatto (fase 3c: `pause`, `terminateResume`, `sequence`, `cid` delle sorgenti, priorità fino a 255) |
 
 **Obiettivo.** Descrivere un test come file e rieseguirlo identico: più sorgenti, azioni a tempi

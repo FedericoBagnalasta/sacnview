@@ -327,6 +327,13 @@ private:
     float m_papRate = 0;
     QTimer * m_dmxStartTimer = nullptr;
     quint16 effectivePapSlotCount() const { return m_papSlotCount ? m_papSlotCount : m_slotCount; }
+    // Keep-alive rate of the 0xDD stream: never above the maximum rate of the source (otherwise
+    // CStreamServer::setSendFrequency would fall back to the E1.11 minimum rate)
+    float effectivePapRate() const
+    {
+        if (m_papRate <= 0) return E1_11::MIN_REFRESH_RATE_HZ;
+        return m_maxSendFreq > 0 ? std::min(m_papRate, m_maxSendFreq) : m_papRate;
+    }
     void createPriorityUniverse();
     void writePriorityBuffer();
     // Unicast

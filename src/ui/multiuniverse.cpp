@@ -187,6 +187,8 @@ void MultiUniverse::addSource(
     sb->setMinimum(NOT_SYNCHRONIZED_VALUE);
     sb->setMaximum(MAX_SACN_UNIVERSE);
     sb->setSpecialValueText(tr("Off"));
+    // Applied when the value is complete, not at every digit typed (it may change while sending)
+    sb->setKeyboardTracking(false);
     sb->setValue(sender->synchronization());
     sb->setToolTip(tr("Universe on which synchronization packets are sent (Off = not synchronized)"));
     ui->tableWidget->setCellWidget(row, COL_SYNC, sb);

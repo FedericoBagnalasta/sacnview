@@ -175,6 +175,8 @@ del ricevitore di riferimento.
 
 ## Limiti
 
+- Non si avvia mentre gira uno scenario nella finestra Scenario (e viceversa): entrambi cambiano
+  le Preferenze di ricezione (R2.7, [correzioni-review.md](correzioni-review.md)).
 - La verifica sul dispositivo è manuale: la precisione dei tempi osservati (per esempio "entro
   circa 1 s", "dopo circa 2,5 s") dipende dall'operatore.
 - Una domanda ferma lo scenario, non i timeout del dispositivo: un test che pone domande in uno

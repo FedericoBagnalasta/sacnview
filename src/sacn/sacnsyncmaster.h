@@ -20,6 +20,7 @@
 #include "CID.h"
 #include "sacnsynchronization.h"
 
+#include <QElapsedTimer>
 #include <QHostAddress>
 #include <QObject>
 #include <QTimer>
@@ -56,8 +57,11 @@ private:
 
     void send();
     void recreate();
+    int pollIntervalMs() const;
 
     QTimer m_timer;
+    QElapsedTimer m_clock; // start of the current rate period
+    quint64 m_periodSent = 0; // packets sent in the current rate period
     std::unique_ptr<sACNSynchronizationTX> m_tx;
     quint16 m_address = 1;
     double m_rateHz = 30;

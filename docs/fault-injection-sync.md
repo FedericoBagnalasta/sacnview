@@ -44,7 +44,9 @@ controlli. **Apply** sostituisce tutti i guasti dell'indirizzo con quelli dei co
 
 Invia solo pacchetti di sync, senza dati, con **CID e socket propri**: indirizzo di sync,
 frequenza (0,1-1000 Hz, predefinita 30), destinazione unicast (vuota = multicast dell'indirizzo) e
-CID (New CID ne genera un altro). Il primo pacchetto parte allo Start. Indirizzo e frequenza si
+CID (New CID ne genera un altro). Una destinazione non vuota che non sia un indirizzo IPv4 valido
+viene rifiutata con un avviso. Il primo pacchetto parte allo Start; la frequenza media è quella
+impostata anche quando il periodo non è un numero intero di millisecondi (da R2.7, [correzioni-review.md](correzioni-review.md)). Indirizzo e frequenza si
 cambiano anche durante l'invio; un cambio di indirizzo o di CID apre un nuovo flusso (sequenza da
 capo). Lo stato mostra i pacchetti inviati. Serve, insieme a **Suspend**, a provare un ricevitore
 che riceve il sync da un dispositivo diverso dalla sorgente dei dati, o un sync senza dati.

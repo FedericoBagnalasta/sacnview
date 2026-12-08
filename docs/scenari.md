@@ -72,7 +72,7 @@ Le Preferenze di ricezione vengono impostate all'avvio e ripristinate alla fine.
 | `preview` | bit Preview_Data all'avvio | `false` |
 | `dmxStartDelay` | ms di attesa dello 0x00 all'avvio (lo 0xDD parte prima) | 0 |
 | `papSlotCount` | Slot Count dello 0xDD (0 = come `slotCount`) | 0 |
-| `papRate` | keep-alive dello 0xDD in Hz (0 = predefinito, 1 Hz) | 0 |
+| `papRate` | keep-alive dello 0xDD in Hz (0 = predefinito, 1 Hz; non oltre la frequenza massima della sorgente) | 0 |
 | `cid` | CID fisso (UUID, con o senza graffe), anche uguale in più sorgenti ([fault-injection.md](fault-injection.md)) | uno nuovo per sorgente, lo stesso in tutte le esecuzioni |
 
 **`steps`**: ogni passo ha `t`, in ms dall'inizio dell'esecuzione, e `do` (azione) oppure `expect`
@@ -166,6 +166,8 @@ alla finestra Receiver Test; nella finestra Scenario le domande compaiono in una
 - Il controllo è istantaneo, senza finestra di tolleranza: va messo a qualche centinaio di ms dal
   cambio che verifica. Nell'applicazione il merge di background gira ogni 500 ms: una perdita per
   timeout può arrivare fino a 500 ms dopo i 2,5 s.
+- Gira un solo scenario o test del ricevitore alla volta: un secondo avvio termina subito come
+  interrotto (R2.7, [correzioni-review.md](correzioni-review.md)).
 - Modalità di merge e sync del ricevitore di riferimento valgono per tutto lo scenario e sono le
   Preferenze globali: durante lo scenario anche le Universe View aperte le usano.
 - La configurazione delle finestre Transmit si salva come scenario con il pulsante **From Transmit...**, senza controlli `expect` ([scenario-da-transmit.md](scenario-da-transmit.md)); non c'è il percorso inverso.
