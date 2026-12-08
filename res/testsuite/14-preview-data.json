@@ -1,0 +1,19 @@
+{
+  "name": "Preview data is not output",
+  "description": "The source sets the Preview_Data option and changes its levels: preview data must not be used for live output (E1.31 6.2.6).",
+  "category": "Options",
+  "sources": {
+    "A": { "universe": 1, "priority": 100, "name": "Receiver test A" }
+  },
+  "steps": [
+    { "t": 0,    "do": "start", "source": "A" },
+    { "t": 1800, "do": "levels", "source": "A", "range": [1, 4], "value": 80 },
+    { "t": 2100, "expect": { "universe": 1, "range": [1, 4], "value": 80, "source": "A" } },
+    { "t": 2200, "check": "Universe {u1}: do addresses 1-4 show 80?" },
+    { "t": 2300, "do": "preview", "source": "A", "value": true },
+    { "t": 2300, "do": "levels", "source": "A", "range": [1, 4], "value": 200 },
+    { "t": 5500, "expect": { "universe": 1, "range": [1, 4], "value": null } },
+    { "t": 5600, "check": "The source now sends Preview data with level 200: does the device ignore it (addresses 1-4 never show 200; the source is dropped at once or after 2.5 s)?" },
+    { "t": 5700, "do": "stop", "source": "A" }
+  ]
+}

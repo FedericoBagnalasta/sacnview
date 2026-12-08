@@ -51,6 +51,7 @@ private slots:
     void onRunFinished(int run, bool passed);
     void onFinished(bool allPassed, bool aborted);
     void onMessage(const QString & text);
+    void onCheckRequested(int run, int index, const QString & question);
 
 private:
 

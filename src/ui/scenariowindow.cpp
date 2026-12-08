@@ -23,6 +23,7 @@
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QApplication>
 #include <QHeaderView>
 #include <QMdiArea>
 #include <QMdiSubWindow>
@@ -115,8 +116,15 @@ void ScenarioWindow::on_btnFromTransmit_clicked()
     for (QWidget * w = parentWidget(); w && !area; w = w->parentWidget()) area = qobject_cast<QMdiArea *>(w);
     QList<const transmitwindow *> windows;
     if (area)
+    {
         for (QMdiSubWindow * sub : area->subWindowList(QMdiArea::CreationOrder))
             if (const auto * tx = qobject_cast<const transmitwindow *>(sub->widget())) windows << tx;
+    }
+    else // floating windows (Preferences, window mode)
+    {
+        for (QWidget * w : QApplication::allWidgets())
+            if (const auto * tx = qobject_cast<const transmitwindow *>(w)) windows << tx;
+    }
     if (windows.isEmpty())
     {
         QMessageBox::information(this, tr("From Transmit"), tr("No Transmit window is open."));
@@ -237,6 +245,9 @@ void ScenarioWindow::on_btnStart_clicked()
     connect(runner, &ScenarioRunner::runFinished, this, &ScenarioWindow::onRunFinished);
     connect(runner, &ScenarioRunner::finished, this, &ScenarioWindow::onFinished);
     connect(runner, &ScenarioRunner::message, this, &ScenarioWindow::onMessage);
+    connect(runner, &ScenarioRunner::checkRequested, this, &ScenarioWindow::onCheckRequested);
+    connect(runner, &ScenarioRunner::noteShown, this, [this](int, int, const QString & text) { log(tr("Note: %1").arg(text)); });
+    runner->setManualChecks(true);
     m_runner = runner;
     m_failedExpects = 0;
     m_lastReport.clear();
@@ -282,8 +293,8 @@ void ScenarioWindow::onStepExecuted(const ScenarioStepResult & result)
     if (result.expect)
     {
         auto * item = ui->twSteps->item(row, COL_RESULT);
-        item->setText(result.passed ? tr("passed") : tr("FAILED"));
-        item->setBackground(result.passed ? QColor(0xe5, 0xf4, 0xe4) : QColor(0xfb, 0xeb, 0xeb));
+        item->setText(result.skipped ? tr("skipped") : result.passed ? tr("passed") : tr("FAILED"));
+        item->setBackground(result.skipped ? QColor(0xee, 0xee, 0xee) : result.passed ? QColor(0xe5, 0xf4, 0xe4) : QColor(0xfb, 0xeb, 0xeb));
         item->setForeground(Qt::black);
         ui->twSteps->item(row, COL_DETAIL)->setText(result.detail);
         if (!result.passed)
@@ -338,4 +349,19 @@ void ScenarioWindow::onFinished(bool allPassed, bool aborted)
 void ScenarioWindow::onMessage(const QString & text)
 {
     log(text);
+}
+
+void ScenarioWindow::onCheckRequested(int run, int index, const QString & question)
+{
+    // Check on the device under test: the run waits (the Receiver Test window has a full panel)
+    log(tr("Run %1, check: %2").arg(run).arg(question));
+    QMessageBox box(QMessageBox::Question, tr("Check on the device"), question, QMessageBox::NoButton, this);
+    QPushButton * pass = box.addButton(tr("Passed"), QMessageBox::YesRole);
+    QPushButton * fail = box.addButton(tr("Failed"), QMessageBox::NoRole);
+    box.addButton(tr("Skip"), QMessageBox::RejectRole);
+    box.setDefaultButton(pass);
+    box.exec();
+    const int verdict = box.clickedButton() == pass ? ScenarioRunner::Passed : box.clickedButton() == fail ? ScenarioRunner::Failed : ScenarioRunner::Skipped;
+    Q_UNUSED(index);
+    if (m_runner) QMetaObject::invokeMethod(m_runner, "answerCheck", Qt::QueuedConnection, Q_ARG(int, verdict), Q_ARG(QString, QString()));
 }

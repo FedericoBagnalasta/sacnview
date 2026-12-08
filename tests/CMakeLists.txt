@@ -40,6 +40,7 @@ target_compile_definitions(unit_test_sACNView PRIVATE
   "GIT_DATE_MONTH=\"${GIT_DATE_MONTH}\""
   "GIT_DATE_YEAR=\"${GIT_DATE_YEAR}\""
   "VERSION=\"${GIT_TAG}\""
+  "TESTSUITE_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/../res/testsuite\""
 )
 
 # Blake2

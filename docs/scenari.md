@@ -104,6 +104,13 @@ Le Preferenze di ricezione vengono impostate all'avvio e ripristinate alla fine.
 facoltativo, `source`: la sorgente che deve vincere. Il controllo legge il risultato del merge
 all'istante `t` e passa se **tutti** gli indirizzi corrispondono.
 
+**`check`** e **`note`** (R2.5, [test-ricevitore.md](test-ricevitore.md)): `{ "t": ..., "check":
+"testo" }` è una domanda all'operatore sul dispositivo in prova: l'esecuzione si ferma (la timeline
+non avanza, le sorgenti continuano a trasmettere) fino alla risposta Passed / Failed / Skip. `{
+"t": ..., "note": "testo" }` è un'indicazione, l'esecuzione prosegue. Nei testi `{uN}` sta per
+l'universo N del file. Alla radice, `category` e `requires` (`htp`, `ltp`, `pap`, `sync`) servono
+alla finestra Receiver Test; nella finestra Scenario le domande compaiono in una finestra di dialogo.
+
 ## Come funziona
 
 - **Esecuzione**: `ScenarioRunner` gira in un thread dedicato (priorità massima), con un
@@ -152,6 +159,7 @@ all'istante `t` e passa se **tutti** gli indirizzi corrispondono.
 | `ScenarioRun.WinningSourcePausedAndTerminated` | fase 3c, criterio di accettazione di R5: la sorgente vincente va in pausa oltre il timeout, poi manda gli Stream_Terminated e riprende; ogni volta vince l'altra sorgente e poi di nuovo la prima |
 | `ScenarioFormat.FromConfiguration` | R2.4: passi e sorgenti generati dalla configurazione delle finestre Transmit, file valido che si rilegge uguale |
 | `ScenarioRun.FromConfigurationRuns` | R2.4: lo scenario generato si esegue e le sorgenti arrivano al ricevitore di riferimento con i loro livelli |
+| `ScenarioFormat.CheckNoteCategoryRequires`, `Retarget`, `ScenarioRun.CheckPausesTimeline`, `ChecksAndReferenceCanBeSwitchedOff`, `TestSuiteLibrary.*` | R2.5: passi `check` e `note`, spostamento degli universi, pausa della timeline sulle domande, libreria di test (vedi [test-ricevitore.md](test-ricevitore.md)) |
 
 ## Limiti
 

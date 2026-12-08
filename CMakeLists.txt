@@ -101,7 +101,9 @@ set(SACNVIEW_HEADERS
     src/models/mergeresultexport.h
     src/scenario/scenario.h
     src/scenario/scenariorunner.h
+    src/scenario/testsuite.h
     src/ui/scenariowindow.h
+    src/ui/receivertestwindow.h
     src/ui/syncfaultwindow.h
     src/widgets/glscopewidget.h
     src/widgets/steppedspinbox.h
@@ -167,7 +169,9 @@ set(SACNVIEW_SOURCES
     src/models/mergeresultexport.cpp
     src/scenario/scenario.cpp
     src/scenario/scenariorunner.cpp
+    src/scenario/testsuite.cpp
     src/ui/scenariowindow.cpp
+    src/ui/receivertestwindow.cpp
     src/ui/syncfaultwindow.cpp
     src/widgets/checkableheader.cpp
     src/models/sacnlistenermodel.cpp
@@ -199,6 +203,7 @@ set(SACNVIEW_FORMS
 
 set(SACNVIEW_RCC
     res/resources.qrc
+    res/testsuite.qrc
     res/sacnview.rc
 )
 

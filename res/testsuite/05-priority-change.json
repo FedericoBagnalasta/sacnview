@@ -1,0 +1,23 @@
+{
+  "name": "Priority: change while sending",
+  "description": "Source B raises its priority above A and then lowers it below A, while both keep sending.",
+  "category": "Priority",
+  "sources": {
+    "A": { "universe": 1, "priority": 120, "name": "Receiver test A" },
+    "B": { "universe": 1, "priority": 100, "name": "Receiver test B" }
+  },
+  "steps": [
+    { "t": 0,    "do": "start", "source": ["A", "B"] },
+    { "t": 1800, "do": "levels", "source": "A", "range": [1, 4], "value": 30 },
+    { "t": 1800, "do": "levels", "source": "B", "range": [1, 4], "value": 220 },
+    { "t": 2100, "expect": { "universe": 1, "range": [1, 4], "value": 30, "source": "A" } },
+    { "t": 2200, "check": "Universe {u1}: do addresses 1-4 show 30 (source A, priority 120)?" },
+    { "t": 2300, "do": "priority", "source": "B", "value": 150 },
+    { "t": 2700, "expect": { "universe": 1, "range": [1, 4], "value": 220, "source": "B" } },
+    { "t": 2800, "check": "B raised its priority to 150: do addresses 1-4 show 220 (source B)?" },
+    { "t": 2900, "do": "priority", "source": "B", "value": 50 },
+    { "t": 3300, "expect": { "universe": 1, "range": [1, 4], "value": 30, "source": "A" } },
+    { "t": 3400, "check": "B lowered its priority to 50: do addresses 1-4 show 30 again (source A)?" },
+    { "t": 3500, "do": "stop", "source": ["A", "B"] }
+  ]
+}

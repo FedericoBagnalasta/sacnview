@@ -28,6 +28,7 @@
 #include "sacnuniverselistmodel.h"
 #include "snapshot.h"
 #include "transmitwindow.h"
+#include "receivertestwindow.h"
 #include "ui_mdimainwindow.h"
 #include "universeview.h"
 
@@ -363,6 +364,11 @@ void MDIMainWindow::on_actionScenario_triggered()
 {
     ScenarioWindow * scenario = new ScenarioWindow(this);
     showWidgetAsSubWindow(scenario);
+}
+
+void MDIMainWindow::on_actionReceiverTest_triggered()
+{
+    showWidgetAsSubWindow(new ReceiverTestWindow(this));
 }
 
 void MDIMainWindow::on_actionSyncFaults_triggered()

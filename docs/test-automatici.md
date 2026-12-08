@@ -65,9 +65,11 @@ sync applicato in ricezione e dell'esportazione CSV. Non usano la rete: il liste
 avviato e riceve datagrammi costruiti nel test tramite `processDatagram()`. Elenco e dettagli in
 [ricevitore-di-riferimento.md](ricevitore-di-riferimento.md).
 
-**Test degli scenari** (fasi 2 e 3, `tests/test_scenario.cpp`): 7 test del formato JSON e 7 esecuzioni
-su loopback (sorgenti vere in unicast verso `127.0.0.3`, listener alimentati da un socket UDP),
-tra cui i criteri di accettazione di R2 (l'esempio passa in LTP 10 volte di seguito, circa 72 s,
+**Test degli scenari** (fasi 2-4, `tests/test_scenario.cpp`): 9 test del formato JSON, 9 esecuzioni
+su loopback (sorgenti vere in unicast verso `127.0.0.3`, listener alimentati da un socket UDP) e
+2 test della libreria del test del ricevitore (R2.5, [test-ricevitore.md](test-ricevitore.md)):
+`TestSuiteLibrary.ReferenceResultsHold` esegue tutti i 14 test della libreria sul ricevitore di
+riferimento (circa 87 s). Le esecuzioni comprendono i criteri di accettazione di R2 (l'esempio passa in LTP 10 volte di seguito, circa 72 s,
 e fallisce in HTP), di R3 (sync sospeso con Force_Sync 0 e 1), di R4.2 (stop silenzioso dello 0xDD) e di R5 (sorgente vincente in pausa e con Stream_Terminated). Il socket su `127.0.0.3:5568` può subire gli stessi furti di datagrammi dei test
 di pacchetti se un altro programma riceve sACN in unicast. Dettagli in [scenari.md](scenari.md).
 
@@ -84,10 +86,17 @@ fallivano proprio per questo, su un solo pacchetto.
 ## Esito
 
 Tutti i test passano in CI (GitHub Actions, `windows-2022`, Qt 6.8.3, MSVC 2022, Debug): 40 test
-di pacchetti, 23 del ricevitore, 14 degli scenari e gli 8 dell'upstream. Lo step dei test dura
-circa 268 s (263 s prima del salvataggio delle finestre Transmit, 260 s prima del lock sui buffer,
+di pacchetti, 23 del ricevitore, 20 degli scenari e gli 8 dell'upstream. Lo step dei test dura
+circa 370 s (268 s prima del test del ricevitore, 263 s prima del salvataggio delle finestre
+Transmit, 260 s prima del lock sui buffer,
 230 s prima della fase 3c, 206 s prima della 3b, 175 s prima della 3a, 86 s prima della fase 2, 65 s
-prima della fase 1): circa 72 s sono le 10 esecuzioni del criterio di accettazione di R2.
+prima della fase 1): circa 72 s sono le 10 esecuzioni del criterio di accettazione di R2 e circa
+87 s i 14 test della libreria del test del ricevitore.
+
+Nelle prime esecuzioni del test del ricevitore (R2.5) fallivano i test dei segnaposto `{uN}`:
+l'espressione regolare aveva perso le barre rovesciate scrivendo il file dalla shell (ora è una
+stringa raw); poi `CheckPausesTimeline` si aspettava per `{u1}` l'universo 4350 in uno scenario non
+spostato (corretto il test: `{u4350}`).
 
 Nella prima esecuzione della fase 3a `SyncSequenceJump` falliva per un errore del test: il salto
 cadeva sul primo sync analizzato, senza un sync precedente con cui confrontarlo. Ora il test

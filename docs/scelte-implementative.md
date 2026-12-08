@@ -189,6 +189,27 @@ Codice: `CStreamServer` e `sACNSentUniverse` (`src/sacn/sacnsender.*`),
 | G10 | Stop (timeout) e riquadro Source faults visibili solo in modalità test avanzata, come previsto dalla roadmap | A | `transmitwindow::setupSourceFaults()` |
 | G11 | Nessuna fault injection sulle sorgenti nella Multi Universe | A | — |
 
+## Test del ricevitore (R2.5)
+
+Codice: `src/ui/receivertestwindow.*`, `src/scenario/testsuite.*`, passi `check` e `note` degli
+scenari, `res/testsuite/`. Documento: [test-ricevitore.md](test-ricevitore.md).
+
+| # | Scelta | Origine | Dove si cambia |
+|---|---|---|---|
+| V1 | Nuova sezione: finestra **Receiver Test** con un pulsante nella barra a sinistra, sempre visibile (non solo in modalità test avanzata) | A | `MDIMainWindow`, `ui/mdimainwindow.ui` |
+| V2 | I test sono scenari con `category`, `requires` e i passi `check` (domanda, l'esecuzione aspetta) e `note` (indicazione); nessun motore separato | A | `Scenario::fromJson()` |
+| V3 | "Modalità" = funzioni del dispositivo: HTP, LTP, PAP (0xDD), Universe Synchronization; un test che richiede una funzione non selezionata non è selezionabile | A | `TestSuite::missing()`, `kKnownRequirements` |
+| V4 | Tre modi di verifica: domande + ricevitore di riferimento (predefinito), solo domande, solo ricevitore di riferimento | A | `ReceiverTestWindow::Verification` |
+| V5 | Una domanda ferma la timeline dello scenario (il tempo di attesa non conta), non le sorgenti: continuano a inviare lo stato corrente | A | `ScenarioRunner::answerCheck()`, `m_pausedMs` |
+| V6 | Risposte Passed / Failed / Skip con nota facoltativa; Skip non fa fallire il test; esito "not verified" se nulla è stato verificato | A | `TestSuite::outcome()` |
+| V7 | Universi dei test relativi: l'universo 1 diventa First universe, tutti gli altri universi e indirizzi di sync si spostano dello stesso valore; `{uN}` nei testi | A | `Scenario::retarget()`, `Scenario::text()` |
+| V8 | Destinazione multicast o unicast a un indirizzo, per tutte le sorgenti e i sync master; in unicast il ricevitore di riferimento non si usa | A | `Scenario::retarget()`, `ReceiverTestWindow::runCurrent()` |
+| V9 | Con HTP e LTP entrambi selezionati, prima di un test che richiede l'altra modalità la finestra chiede di cambiare l'impostazione del dispositivo; con una sola, il dispositivo si considera già impostato | A | `ReceiverTestWindow::startNext()` |
+| V10 | Libreria integrata di 14 test (risorse `:/testsuite`), più scenari da una cartella; ordine per nome file | A | `res/testsuite/`, `TestSuite::load()` |
+| V11 | Domande solo negli stati stabili; i comportamenti a tempo si annunciano con `note` e si chiedono dopo | A | `res/testsuite/*.json` |
+| V12 | Report in Markdown (configurazione, riepilogo, non applicabili, dettagli con risposte, note e valori del ricevitore di riferimento); impostazioni salvate in `QSettings` | A | `ReceiverTestWindow::report()` |
+| V13 | Nella finestra Scenario i `check` sono chiesti con una finestra di dialogo; nel runner sono disattivati per default (saltati) | A | `ScenarioWindow::onCheckRequested()`, `setManualChecks()` |
+
 ## Test
 
 | # | Scelta | Origine |
@@ -226,3 +247,4 @@ ordine di impatto stimato:
 | 2 dicembre 2026 | Fase 3b: scelte del completamento PAP (K1-K10 arbitrarie, K11 ereditata e aggiunta a "Da rivedere") |
 | 2 dicembre 2026 | Fase 3c: scelte della fault injection sulle sorgenti (G1-G11), tutte arbitrarie |
 | 2 dicembre 2026 | Salvataggio della configurazione delle finestre Transmit come scenario: P12 aggiornata, P13-P16 nuove, tutte arbitrarie |
+| 8 dicembre 2026 | Test del ricevitore (R2.5): sezione nuova, V1-V13, tutte arbitrarie |

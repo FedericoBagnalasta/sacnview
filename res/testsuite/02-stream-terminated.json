@@ -1,0 +1,18 @@
+{
+  "name": "Stream_Terminated: source lost at once",
+  "description": "The source stops with the three Stream_Terminated packets: the receiver must drop it at once, without waiting for the 2.5 s timeout (E1.31 6.2.6).",
+  "category": "Basics",
+  "sources": {
+    "A": { "universe": 1, "priority": 100, "name": "Receiver test A" }
+  },
+  "steps": [
+    { "t": 0,    "do": "start", "source": "A" },
+    { "t": 1800, "do": "levels", "source": "A", "range": [1, 4], "value": 150 },
+    { "t": 2100, "expect": { "universe": 1, "range": [1, 4], "value": 150, "source": "A" } },
+    { "t": 2200, "check": "Universe {u1}: do addresses 1-4 show 150?" },
+    { "t": 2300, "note": "Watch the device: the source stops now with Stream_Terminated." },
+    { "t": 2500, "do": "stop", "source": "A" },
+    { "t": 2800, "expect": { "universe": 1, "range": [1, 4], "value": null } },
+    { "t": 3000, "check": "Did the device react to the loss of the source at once (within about 1 s, not after 2.5 s), with its data loss behavior (release or hold, as configured)?" }
+  ]
+}

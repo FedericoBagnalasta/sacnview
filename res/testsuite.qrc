@@ -1,0 +1,18 @@
+<RCC>
+    <qresource prefix="/testsuite">
+        <file>testsuite/01-single-source-levels.json</file>
+        <file>testsuite/02-stream-terminated.json</file>
+        <file>testsuite/03-source-timeout.json</file>
+        <file>testsuite/04-priority-winner.json</file>
+        <file>testsuite/05-priority-change.json</file>
+        <file>testsuite/06-htp-merge.json</file>
+        <file>testsuite/07-ltp-merge.json</file>
+        <file>testsuite/08-pap-winner.json</file>
+        <file>testsuite/09-pap-zero.json</file>
+        <file>testsuite/10-pap-lost.json</file>
+        <file>testsuite/11-sync-hold.json</file>
+        <file>testsuite/12-sync-force.json</file>
+        <file>testsuite/13-sequence-anomalies.json</file>
+        <file>testsuite/14-preview-data.json</file>
+    </qresource>
+</RCC>

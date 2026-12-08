@@ -80,6 +80,7 @@ private slots:
     void on_actionPCAPPlayback_triggered();
 
     void on_actionScenario_triggered();
+    void on_actionReceiverTest_triggered();
 
     void on_actionSyncFaults_triggered();
 

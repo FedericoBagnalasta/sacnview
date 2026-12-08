@@ -1,0 +1,26 @@
+{
+  "name": "Per-address priority lost: back to the source priority",
+  "description": "The 0xDD stream of the winning source A stops while its levels keep coming: after the timeout (2.5 s) the receiver uses A's source priority (100), lower than B (120). When the 0xDD comes back A wins again.",
+  "category": "Per-address priority",
+  "requires": ["pap"],
+  "sources": {
+    "A": { "universe": 1, "priority": 100, "priorityMode": "perAddress", "pap": 150, "name": "Receiver test A" },
+    "B": { "universe": 1, "priority": 120, "name": "Receiver test B" }
+  },
+  "steps": [
+    { "t": 0,    "do": "start", "source": ["A", "B"] },
+    { "t": 1800, "do": "levels", "source": "A", "range": [1, 4], "value": 10 },
+    { "t": 1800, "do": "levels", "source": "B", "range": [1, 4], "value": 50 },
+    { "t": 2100, "expect": { "universe": 1, "range": [1, 4], "value": 10, "source": "A" } },
+    { "t": 2150, "check": "Universe {u1}: do addresses 1-4 show 10 (source A, per-address priority 150)?" },
+    { "t": 2180, "note": "Watch the device: A stops its per-address priorities now. After about 2.5 s addresses 1-4 should change to 50 (source B)." },
+    { "t": 2200, "do": "papSuspend", "source": "A", "value": true },
+    { "t": 2600, "expect": { "universe": 1, "range": [1, 4], "value": 10, "source": "A" } },
+    { "t": 5100, "expect": { "universe": 1, "range": [1, 4], "value": 50, "source": "B" } },
+    { "t": 5150, "check": "Did addresses 1-4 change to 50 (source B) about 2.5 s after A stopped its per-address priorities?" },
+    { "t": 5200, "do": "papSuspend", "source": "A", "value": false },
+    { "t": 5600, "expect": { "universe": 1, "range": [1, 4], "value": 10, "source": "A" } },
+    { "t": 5700, "check": "A sends its per-address priorities again: do addresses 1-4 show 10 (source A)?" },
+    { "t": 5800, "do": "stop", "source": ["A", "B"] }
+  ]
+}

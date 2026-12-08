@@ -70,7 +70,9 @@ struct ScenarioStep
         SyncFault, // fault injection on the sync of an address (R3), no source
         SyncSkip,
         SyncMaster,
-        Expect
+        Expect,
+        Check, // manual verification on the device under test (roadmap R2.5): the run waits for the answer
+        Note // instruction for the operator, the run goes on
     };
 
     qint64 t = 0; // ms from the start of the run
@@ -91,9 +93,12 @@ struct ScenarioStep
     // expect
     quint16 universe = 1;
     QString winner; // optional: id of the source expected to win
+    // check, note: text for the operator; "{uN}" stands for universe N of the file (see Scenario::text())
+    QString text;
     int line = 0; // index in the "steps" array, for messages
 
     bool isExpect() const { return type == Type::Expect; }
+    bool isOperatorStep() const { return type == Type::Check || type == Type::Note; }
     QString describe() const;
 };
 
@@ -106,12 +111,23 @@ struct Scenario
     int prerollMs = 2000; // reference receiver listening before t = 0
     std::vector<ScenarioSource> sources;
     std::vector<ScenarioStep> steps; // sorted by time, file order kept for equal times
+    // Receiver test suite (roadmap R2.5, docs/test-ricevitore.md)
+    QString category; // group in the Receiver Test window
+    QStringList requirements; // "requires": receiver functions the test needs: htp, ltp, pap, sync (kKnownRequirements)
+    int universeOffset = 0; // added by retarget(), used by text()
 
     const ScenarioSource * source(const QString & id) const;
     int sourceIndex(const QString & id) const;
     qint64 duration() const { return steps.empty() ? 0 : steps.back().t; }
     // Universes the expect steps read
     QList<quint16> expectedUniverses() const;
+    // Text of a check or note step, with "{uN}" replaced by universe N + universeOffset
+    QString text(const ScenarioStep & step) const;
+    // Moves universe 1 of the file to base (every universe and sync address shifts by base - 1) and
+    // sends every source and sync master to unicast (null: multicast). False if a universe would
+    // leave 1-63999 (scenario unchanged).
+    bool retarget(int base, const QHostAddress & unicast, QString & error);
+    static const QStringList kKnownRequirements;
 
     // Parse a scenario. On error returns false and sets error (with the step index if any).
     static bool fromJson(const QByteArray & json, Scenario & scenario, QString & error);

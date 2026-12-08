@@ -1,0 +1,20 @@
+{
+  "name": "Priority: the highest source wins",
+  "description": "Two sources at priority 100 and 120 on the same universe: the higher one wins on every address, the lower one takes over when it stops.",
+  "category": "Priority",
+  "sources": {
+    "A": { "universe": 1, "priority": 100, "name": "Receiver test A" },
+    "B": { "universe": 1, "priority": 120, "name": "Receiver test B" }
+  },
+  "steps": [
+    { "t": 0,    "do": "start", "source": ["A", "B"] },
+    { "t": 1800, "do": "levels", "source": "A", "range": [1, 4], "value": 200 },
+    { "t": 1800, "do": "levels", "source": "B", "range": [1, 4], "value": 40 },
+    { "t": 2100, "expect": { "universe": 1, "range": [1, 4], "value": 40, "source": "B" } },
+    { "t": 2200, "check": "Universe {u1}: do addresses 1-4 show 40 (source B, priority 120) and not 200 (source A, priority 100)?" },
+    { "t": 2300, "do": "stop", "source": "B" },
+    { "t": 2700, "expect": { "universe": 1, "range": [1, 4], "value": 200, "source": "A" } },
+    { "t": 2800, "check": "B stopped with Stream_Terminated: did addresses 1-4 change to 200 (source A) at once?" },
+    { "t": 2900, "do": "stop", "source": "A" }
+  ]
+}

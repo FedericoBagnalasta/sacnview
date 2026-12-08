@@ -18,6 +18,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QRegularExpression>
 #include <QSaveFile>
 #include <QSet>
 #include <QUuid>
@@ -57,6 +58,8 @@ namespace
             case ScenarioStep::Type::SyncSkip: return QStringLiteral("syncSkip");
             case ScenarioStep::Type::SyncMaster: return QStringLiteral("syncMaster");
             case ScenarioStep::Type::Expect: return QStringLiteral("expect");
+            case ScenarioStep::Type::Check: return QStringLiteral("check");
+            case ScenarioStep::Type::Note: return QStringLiteral("note");
         }
         return {};
     }
@@ -249,6 +252,8 @@ QString ScenarioStep::describe() const
                                   .arg(rate)
                                   .arg(destination.isNull() ? QString() : QStringLiteral(" to %1").arg(destination.toString()))
                             : QStringLiteral("syncMaster %1 stop").arg(syncAddress);
+        case Type::Check: return QStringLiteral("check: %1").arg(text);
+        case Type::Note: return QStringLiteral("note: %1").arg(text);
         case Type::Expect:
         {
             QString s = QStringLiteral("expect U%1 [%2] = %3")
@@ -301,9 +306,23 @@ bool Scenario::fromJson(const QByteArray & json, Scenario & scenario, QString & 
 
     Reader r;
     const QJsonObject root = doc.object();
-    r.checkKeys(root, QString(), {"name", "description", "receiver", "sources", "steps"});
+    r.checkKeys(root, QString(), {"name", "description", "category", "requires", "receiver", "sources", "steps"});
     scenario.name = r.string(root, QStringLiteral("name"), QString());
     scenario.description = r.string(root, QStringLiteral("description"), QString());
+    scenario.category = r.string(root, QStringLiteral("category"), QString());
+    if (root.contains(QStringLiteral("requires")))
+    {
+        const QJsonValue req = root.value(QStringLiteral("requires"));
+        if (!req.isArray()) r.fail(QString(), QStringLiteral("\"requires\" must be a list"));
+        for (const auto & v : req.toArray())
+        {
+            const QString name = v.toString();
+            if (!kKnownRequirements.contains(name))
+                r.fail(QStringLiteral("requires"), QStringLiteral("unknown function \"%1\" (known: %2)").arg(name, kKnownRequirements.join(QStringLiteral(", "))));
+            else if (!scenario.requirements.contains(name))
+                scenario.requirements << name;
+        }
+    }
 
     // Reference receiver
     if (root.contains(QStringLiteral("receiver")))
@@ -415,6 +434,24 @@ bool Scenario::fromJson(const QByteArray & json, Scenario & scenario, QString & 
         ScenarioStep step;
         step.line = i + 1;
         step.t = r.integer(o, QStringLiteral("t"), where, 0, 24 * 3600 * 1000, 0, true);
+
+        // Operator steps: "check" (the run waits for the answer) and "note"
+        if (o.contains(QStringLiteral("check")) || o.contains(QStringLiteral("note")))
+        {
+            const bool isCheck = o.contains(QStringLiteral("check"));
+            if (o.contains(QStringLiteral("do")) || o.contains(QStringLiteral("expect")) || (isCheck && o.contains(QStringLiteral("note"))))
+            {
+                r.fail(where, QStringLiteral("use only one of \"do\", \"expect\", \"check\", \"note\""));
+                break;
+            }
+            const QString key = isCheck ? QStringLiteral("check") : QStringLiteral("note");
+            r.checkKeys(o, where, {"t", key});
+            step.type = isCheck ? ScenarioStep::Type::Check : ScenarioStep::Type::Note;
+            step.text = r.string(o, key, where).trimmed();
+            if (step.text.isEmpty()) r.fail(where, QStringLiteral("\"%1\" must be a non-empty text").arg(key));
+            scenario.steps.push_back(step);
+            continue;
+        }
 
         const bool isExpect = o.contains(QStringLiteral("expect"));
         if (isExpect == o.contains(QStringLiteral("do")))
@@ -582,6 +619,8 @@ QByteArray Scenario::toJson() const
     QJsonObject root;
     if (!name.isEmpty()) root.insert(QStringLiteral("name"), name);
     if (!description.isEmpty()) root.insert(QStringLiteral("description"), description);
+    if (!category.isEmpty()) root.insert(QStringLiteral("category"), category);
+    if (!requirements.isEmpty()) root.insert(QStringLiteral("requires"), QJsonArray::fromStringList(requirements));
     root.insert(
         QStringLiteral("receiver"),
         QJsonObject{
@@ -633,7 +672,11 @@ QByteArray Scenario::toJson() const
             else
                 target.insert(QStringLiteral("range"), rangeJson(step.first, step.last));
         };
-        if (step.isExpect())
+        if (step.isOperatorStep())
+        {
+            o.insert(step.type == ScenarioStep::Type::Check ? QStringLiteral("check") : QStringLiteral("note"), step.text);
+        }
+        else if (step.isExpect())
         {
             QJsonObject e{{QStringLiteral("universe"), step.universe}};
             putRange(e);
@@ -773,4 +816,91 @@ Scenario Scenario::fromConfiguration(
 
     for (size_t i = 0; i < scenario.steps.size(); ++i) scenario.steps[i].line = static_cast<int>(i);
     return scenario;
+}
+
+const QStringList Scenario::kKnownRequirements = {QStringLiteral("htp"), QStringLiteral("ltp"), QStringLiteral("pap"), QStringLiteral("sync")};
+
+QString Scenario::text(const ScenarioStep & step) const
+{
+    // "{uN}": universe N of the file, after retarget()
+    static const QRegularExpression placeholder(QStringLiteral(R"(\{u(\d+)\})"));
+    QString out;
+    qsizetype last = 0;
+    auto it = placeholder.globalMatch(step.text);
+    while (it.hasNext())
+    {
+        const QRegularExpressionMatch m = it.next();
+        out += step.text.mid(last, m.capturedStart() - last);
+        out += QString::number(m.captured(1).toInt() + universeOffset);
+        last = m.capturedEnd();
+    }
+    out += step.text.mid(last);
+    return out;
+}
+
+bool Scenario::retarget(int base, const QHostAddress & unicast, QString & error)
+{
+    const int offset = base - 1;
+    auto shift = [&](int universe) { return universe == 0 ? 0 : universe + offset; };
+
+    // Every universe and sync address must stay valid
+    int lowest = kMaxUniverse;
+    int highest = 1;
+    auto track = [&](int universe) {
+        if (universe == 0) return;
+        lowest = std::min(lowest, universe);
+        highest = std::max(highest, universe);
+    };
+    for (const auto & s : sources)
+    {
+        track(s.universe);
+        track(s.sync);
+    }
+    for (const auto & step : steps)
+    {
+        if (step.isExpect()) track(step.universe);
+        switch (step.type)
+        {
+            case ScenarioStep::Type::Sync:
+            case ScenarioStep::Type::SyncFault:
+            case ScenarioStep::Type::SyncSkip:
+            case ScenarioStep::Type::SyncMaster: track(step.syncAddress); break;
+            default: break;
+        }
+    }
+    if (lowest + offset < 1 || highest + offset > kMaxUniverse)
+    {
+        error = QStringLiteral("universes %1-%2 would become %3-%4, outside 1-%5")
+                    .arg(lowest)
+                    .arg(highest)
+                    .arg(lowest + offset)
+                    .arg(highest + offset)
+                    .arg(kMaxUniverse);
+        return false;
+    }
+
+    for (auto & s : sources)
+    {
+        s.universe = static_cast<quint16>(shift(s.universe));
+        s.sync = static_cast<quint16>(shift(s.sync));
+        s.unicast = unicast;
+    }
+    for (auto & step : steps)
+    {
+        if (step.isExpect()) step.universe = static_cast<quint16>(shift(step.universe));
+        switch (step.type)
+        {
+            case ScenarioStep::Type::Sync:
+            case ScenarioStep::Type::SyncFault:
+            case ScenarioStep::Type::SyncSkip: step.syncAddress = static_cast<quint16>(shift(step.syncAddress)); break;
+            case ScenarioStep::Type::SyncMaster:
+                step.syncAddress = static_cast<quint16>(shift(step.syncAddress));
+                step.destination = unicast;
+                break;
+            default: break;
+        }
+    }
+    universeOffset += offset;
+    error.clear();
+    return true;
 }

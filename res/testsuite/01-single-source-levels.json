@@ -1,0 +1,21 @@
+{
+  "name": "Single source: levels",
+  "description": "One source at priority 100 sends levels on addresses 1-8. Basic reception and level changes.",
+  "category": "Basics",
+  "sources": {
+    "A": { "universe": 1, "priority": 100, "name": "Receiver test A" }
+  },
+  "steps": [
+    { "t": 0,    "note": "Universe {u1}: source \"Receiver test A\" starts; the levels follow in about 2 s." },
+    { "t": 0,    "do": "start", "source": "A" },
+    { "t": 1800, "do": "levels", "source": "A", "range": [1, 4], "value": 50 },
+    { "t": 2100, "expect": { "universe": 1, "range": [1, 4], "value": 50, "source": "A" } },
+    { "t": 2200, "check": "Universe {u1}: do addresses 1-4 show 50 and addresses 5-8 show 0?" },
+    { "t": 2300, "do": "levels", "source": "A", "range": [1, 4], "value": 200 },
+    { "t": 2300, "do": "levels", "source": "A", "range": [5, 8], "value": 25 },
+    { "t": 2600, "expect": { "universe": 1, "range": [1, 4], "value": 200, "source": "A" } },
+    { "t": 2600, "expect": { "universe": 1, "range": [5, 8], "value": 25, "source": "A" } },
+    { "t": 2700, "check": "Universe {u1}: do addresses 1-4 now show 200 and addresses 5-8 show 25?" },
+    { "t": 2800, "do": "stop", "source": "A" }
+  ]
+}

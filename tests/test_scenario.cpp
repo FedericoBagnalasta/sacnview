@@ -10,12 +10,17 @@
 #include "gtest/gtest.h"
 
 #include <QCoreApplication>
+#include <QElapsedTimer>
 #include <QEventLoop>
+#include <QFile>
+#include <QFileInfo>
 #include <QNetworkDatagram>
+#include <QSet>
 #include <QTimer>
 #include <QUdpSocket>
 
 #include <algorithm>
+#include <functional>
 #include <map>
 #include <memory>
 
@@ -23,6 +28,7 @@
 #include "sacn/streamcommon.h"
 #include "scenario/scenario.h"
 #include "scenario/scenariorunner.h"
+#include "scenario/testsuite.h"
 
 namespace
 {
@@ -165,7 +171,7 @@ namespace
         QString csv;
     };
 
-    RunOutcome run(Scenario scenario, int runs, int mergeOverride = -1)
+    RunOutcome run(Scenario scenario, int runs, int mergeOverride = -1, const std::function<void(ScenarioRunner &)> & setup = {}, int extraMs = 0)
     {
         for (auto & s : scenario.sources) s.unicast = kReceiverAddress;
         auto * receiver = new LoopbackReceiver();
@@ -175,13 +181,14 @@ namespace
         ScenarioRunner runner(scenario, receiver);
         runner.setRepeat(runs);
         runner.setMergeOverride(mergeOverride);
+        if (setup) setup(runner);
         QEventLoop loop;
         QObject::connect(&runner, &ScenarioRunner::finished, [&](bool allPassed, bool) {
             outcome.finished = true;
             outcome.allPassed = allPassed;
             loop.quit();
         });
-        const int timeout = runs * static_cast<int>(scenario.duration() + 1500 + 1000) + scenario.prerollMs + 5000;
+        const int timeout = runs * static_cast<int>(scenario.duration() + 1500 + 1000) + scenario.prerollMs + 5000 + extraMs;
         QTimer::singleShot(timeout, &loop, &QEventLoop::quit);
         runner.start();
         loop.exec();
@@ -711,4 +718,253 @@ TEST(ScenarioRun, FromConfigurationRuns)
     ASSERT_TRUE(o.finished) << "timeout";
     EXPECT_TRUE(o.allPassed);
     printFailures(scenario, o);
+}
+
+// -------------------------------------------------------------------------------------------
+// Receiver test suite (roadmap R2.5, docs/test-ricevitore.md)
+// -------------------------------------------------------------------------------------------
+
+TEST(ScenarioFormat, CheckNoteCategoryRequires)
+{
+    const Scenario s = parse(QStringLiteral(R"({
+      "name": "T",
+      "category": "Merge",
+      "requires": ["ltp", "pap", "ltp"],
+      "sources": { "A": { "universe": 1 } },
+      "steps": [
+        { "t": 0,   "do": "start", "source": "A" },
+        { "t": 100, "note": "Watch universe {u1}" },
+        { "t": 200, "check": "  Universe {u1}, sync {u3}: is it 50?  " }
+      ]
+    })"));
+    EXPECT_EQ(QStringLiteral("Merge"), s.category);
+    EXPECT_EQ((QStringList{QStringLiteral("ltp"), QStringLiteral("pap")}), s.requirements);
+    ASSERT_EQ(3u, s.steps.size());
+    EXPECT_EQ(ScenarioStep::Type::Note, s.steps[1].type);
+    EXPECT_EQ(ScenarioStep::Type::Check, s.steps[2].type);
+    EXPECT_TRUE(s.steps[2].isOperatorStep());
+    EXPECT_FALSE(s.steps[2].isExpect());
+    EXPECT_EQ(QStringLiteral("Universe {u1}, sync {u3}: is it 50?"), s.steps[2].text);
+    EXPECT_EQ(QStringLiteral("Universe 1, sync 3: is it 50?"), s.text(s.steps[2]));
+    EXPECT_TRUE(s.expectedUniverses().isEmpty());
+
+    Scenario again;
+    QString error;
+    ASSERT_TRUE(Scenario::fromJson(s.toJson(), again, error)) << error.toStdString();
+    EXPECT_EQ(s.toJson(), again.toJson());
+
+    const QString source = QStringLiteral(R"("sources": { "A": { "universe": 1 } })");
+    auto withSteps = [&](const QString & steps) { return QStringLiteral("{ %1, \"steps\": [ %2 ] }").arg(source, steps); };
+    EXPECT_TRUE(parseError(withSteps(R"({ "t": 0, "check": "" })")).contains(QStringLiteral("non-empty")));
+    EXPECT_TRUE(parseError(withSteps(R"({ "t": 0, "check": 5 })")).contains(QStringLiteral("must be a string")));
+    EXPECT_TRUE(parseError(withSteps(R"({ "t": 0, "check": "a", "do": "start", "source": "A" })")).contains(QStringLiteral("only one of")));
+    EXPECT_TRUE(parseError(withSteps(R"({ "t": 0, "note": "a", "value": 1 })")).contains(QStringLiteral("unknown key")));
+    EXPECT_TRUE(parseError(QStringLiteral(R"({ "requires": ["dmx"], %1 })").arg(source)).contains(QStringLiteral("unknown function")));
+    EXPECT_TRUE(parseError(QStringLiteral(R"({ "requires": "ltp", %1 })").arg(source)).contains(QStringLiteral("must be a list")));
+}
+
+TEST(ScenarioFormat, Retarget)
+{
+    Scenario s = parse(QStringLiteral(R"({
+      "sources": {
+        "A": { "universe": 1, "sync": 3 },
+        "B": { "universe": 2, "unicast": "10.0.0.9" }
+      },
+      "steps": [
+        { "t": 0,   "do": "start", "source": ["A", "B"] },
+        { "t": 100, "do": "sync", "source": "B", "address": 0 },
+        { "t": 100, "do": "sync", "source": "A", "address": 4 },
+        { "t": 200, "do": "syncFault", "address": 3, "suspended": true },
+        { "t": 200, "do": "syncSkip", "address": 3, "value": 2 },
+        { "t": 300, "do": "syncMaster", "address": 4, "rate": 10 },
+        { "t": 400, "expect": { "universe": 2, "value": 0 } },
+        { "t": 500, "check": "U{u1} and U{u2}, sync {u3}, {x}" }
+      ]
+    })"));
+    const QHostAddress dut(QStringLiteral("192.168.1.50"));
+    QString error;
+    ASSERT_TRUE(s.retarget(101, dut, error)) << error.toStdString();
+    EXPECT_EQ(101, s.sources[0].universe);
+    EXPECT_EQ(103, s.sources[0].sync);
+    EXPECT_EQ(102, s.sources[1].universe);
+    EXPECT_EQ(0, s.sources[1].sync);
+    EXPECT_EQ(dut, s.sources[0].unicast);
+    EXPECT_EQ(dut, s.sources[1].unicast);
+    EXPECT_EQ(0, s.steps[1].syncAddress) << "sync address 0 (none) stays 0";
+    EXPECT_EQ(104, s.steps[2].syncAddress);
+    EXPECT_EQ(103, s.steps[3].syncAddress);
+    EXPECT_EQ(103, s.steps[4].syncAddress);
+    EXPECT_EQ(104, s.steps[5].syncAddress);
+    EXPECT_EQ(dut, s.steps[5].destination);
+    EXPECT_EQ(102, s.steps[6].universe);
+    EXPECT_EQ(QStringLiteral("U101 and U102, sync 103, {x}"), s.text(s.steps[7]));
+    EXPECT_EQ((QList<quint16>{102}), s.expectedUniverses());
+
+    // Multicast: the unicast addresses are cleared
+    ASSERT_TRUE(s.retarget(1, QHostAddress(), error));
+    EXPECT_TRUE(s.sources[1].unicast.isNull());
+    EXPECT_TRUE(s.steps[5].destination.isNull());
+    EXPECT_EQ(101, s.sources[0].universe);
+    EXPECT_EQ(QStringLiteral("U101 and U102, sync 103, {x}"), s.text(s.steps[7]));
+
+    // Out of range: refused, scenario unchanged
+    const QByteArray before = s.toJson();
+    EXPECT_FALSE(s.retarget(63900, dut, error));
+    EXPECT_TRUE(error.contains(QStringLiteral("outside"))) << error.toStdString();
+    EXPECT_EQ(before, s.toJson());
+}
+
+namespace
+{
+    // A source on universe %1 with a check at 2000 ms and an expect after it
+    QString checkScenario(int universe)
+    {
+        return QStringLiteral(R"({
+          "sources": { "A": { "universe": %1 } },
+          "steps": [
+            { "t": 0,    "do": "start", "source": "A" },
+            { "t": 1800, "do": "levels", "source": "A", "range": [1, 4], "value": 70 },
+            { "t": 2000, "check": "Universe {u%1}: 70?" },
+            { "t": 2300, "expect": { "universe": %1, "range": [1, 4], "value": 70, "source": "A" } },
+            { "t": 2400, "do": "stop", "source": "A" }
+          ]
+        })")
+            .arg(universe);
+    }
+} // namespace
+
+// A check stops the timeline until the answer: the sources keep sending, the next steps keep their
+// distance from the check, the answer and the note go into the results
+TEST(ScenarioRun, CheckPausesTimeline)
+{
+    const Scenario scenario = parse(checkScenario(4350));
+    QElapsedTimer wait;
+    QString question;
+    const RunOutcome o = run(
+        scenario,
+        1,
+        -1,
+        [&](ScenarioRunner & runner) {
+            runner.setManualChecks(true);
+            QObject::connect(&runner, &ScenarioRunner::checkRequested, &runner, [&](int run, int index, const QString & q) {
+                EXPECT_EQ(1, run);
+                EXPECT_EQ(2, index);
+                question = q;
+                wait.start();
+                QTimer::singleShot(1500, &runner, [&runner]() { runner.answerCheck(ScenarioRunner::Failed, QStringLiteral("dim")); });
+            });
+        },
+        1500);
+    ASSERT_TRUE(o.finished) << "timeout";
+    EXPECT_EQ(QStringLiteral("Universe 4350: 70?"), question);
+    EXPECT_FALSE(o.allPassed) << "the check failed";
+    EXPECT_GE(wait.elapsed(), 1500);
+
+    const ScenarioStepResult * check = nullptr;
+    const ScenarioStepResult * expect = nullptr;
+    for (const auto & r : o.results)
+    {
+        if (r.index == 2) check = &r;
+        if (r.index == 3) expect = &r;
+    }
+    ASSERT_TRUE(check);
+    ASSERT_TRUE(expect);
+    EXPECT_TRUE(check->check);
+    EXPECT_FALSE(check->passed);
+    EXPECT_FALSE(check->skipped);
+    EXPECT_TRUE(check->detail.contains(QStringLiteral("dim"))) << check->detail.toStdString();
+    // The expect runs 300 ms of timeline after the check, not 1.5 s late
+    EXPECT_TRUE(expect->passed) << expect->detail.toStdString();
+    EXPECT_LT(expect->actual - expect->planned, 200);
+    EXPECT_EQ(TestSuite::Outcome::Failed, TestSuite::outcome(o.results, false));
+    EXPECT_TRUE(o.csv.contains(QStringLiteral("FAILED")));
+}
+
+// Without manual checks (default) a check is skipped at once; without the reference receiver the
+// expect steps are skipped and cannot fail
+TEST(ScenarioRun, ChecksAndReferenceCanBeSwitchedOff)
+{
+    const Scenario passing = parse(checkScenario(4351));
+    const RunOutcome a = run(passing, 1);
+    ASSERT_TRUE(a.finished) << "timeout";
+    EXPECT_TRUE(a.allPassed);
+    printFailures(passing, a);
+    bool sawCheck = false;
+    for (const auto & r : a.results)
+        if (r.check)
+        {
+            sawCheck = true;
+            EXPECT_TRUE(r.skipped);
+        }
+    EXPECT_TRUE(sawCheck);
+    EXPECT_EQ(TestSuite::Outcome::Passed, TestSuite::outcome(a.results, false));
+
+    // The expect would fail (value 71), but the reference receiver is not used
+    Scenario failing = parse(checkScenario(4352).replace(QStringLiteral("\"value\": 70, \"source\""), QStringLiteral("\"value\": 71, \"source\"")));
+    const RunOutcome b = run(failing, 1, -1, [](ScenarioRunner & runner) { runner.setReferenceEnabled(false); });
+    ASSERT_TRUE(b.finished) << "timeout";
+    EXPECT_TRUE(b.allPassed);
+    for (const auto & r : b.results)
+        if (r.expect) EXPECT_TRUE(r.skipped);
+    EXPECT_EQ(TestSuite::Outcome::NotVerified, TestSuite::outcome(b.results, false));
+    EXPECT_EQ(TestSuite::Outcome::Stopped, TestSuite::outcome(b.results, true));
+}
+
+// The built-in library: every file parses, is in the resources, has a category and checks
+TEST(TestSuiteLibrary, FilesAreValid)
+{
+    QStringList errors;
+    const auto tests = TestSuite::load(QStringLiteral(TESTSUITE_DIR), QStringLiteral("Other"), errors);
+    EXPECT_TRUE(errors.isEmpty()) << errors.join(QLatin1Char('\n')).toStdString();
+    EXPECT_EQ(14u, tests.size());
+
+    QFile qrc(QStringLiteral(TESTSUITE_DIR "/../testsuite.qrc"));
+    ASSERT_TRUE(qrc.open(QIODevice::ReadOnly));
+    const QString resources = QString::fromUtf8(qrc.readAll());
+    QSet<QString> names;
+    for (const auto & t : tests)
+    {
+        const QString name = QFileInfo(t.file).fileName();
+        SCOPED_TRACE(name.toStdString());
+        EXPECT_TRUE(resources.contains(QStringLiteral("<file>testsuite/%1</file>").arg(name))) << "missing in res/testsuite.qrc";
+        EXPECT_NE(QStringLiteral("Other"), t.scenario.category);
+        EXPECT_FALSE(t.scenario.description.isEmpty());
+        EXPECT_FALSE(names.contains(t.scenario.name)) << "duplicate name";
+        names.insert(t.scenario.name);
+        int checks = 0;
+        int expects = 0;
+        for (const auto & step : t.scenario.steps)
+        {
+            if (step.type == ScenarioStep::Type::Check) ++checks;
+            if (step.isExpect()) ++expects;
+        }
+        EXPECT_GT(checks, 0);
+        EXPECT_GT(expects, 0);
+        // Every test of the library stops its sources at the end
+        EXPECT_TRUE(t.scenario.steps.back().type == ScenarioStep::Type::Stop || t.scenario.steps.back().type == ScenarioStep::Type::Check);
+    }
+    EXPECT_EQ(static_cast<int>(tests.size()), static_cast<int>(resources.count(QStringLiteral("<file>"))));
+}
+
+// The expected results of the library hold on the reference receiver, moved to other universes
+// as the Receiver Test window does (checks not asked)
+TEST(TestSuiteLibrary, ReferenceResultsHold)
+{
+    QStringList errors;
+    const auto tests = TestSuite::load(QStringLiteral(TESTSUITE_DIR), QStringLiteral("Other"), errors);
+    ASSERT_FALSE(tests.empty());
+    int base = 4400;
+    for (const auto & t : tests)
+    {
+        SCOPED_TRACE(QFileInfo(t.file).fileName().toStdString());
+        Scenario scenario = t.scenario;
+        QString error;
+        ASSERT_TRUE(scenario.retarget(base, QHostAddress(), error)) << error.toStdString();
+        base += 10;
+        const RunOutcome o = run(scenario, 1);
+        ASSERT_TRUE(o.finished) << "timeout";
+        EXPECT_TRUE(o.allPassed);
+        printFailures(scenario, o);
+        EXPECT_EQ(TestSuite::Outcome::Passed, TestSuite::outcome(o.results, false));
+    }
 }

@@ -91,7 +91,10 @@ void ScenarioRunner::start()
     const auto merge = m_mergeOverride >= 0 ? static_cast<Preferences::RxMergeMode>(m_mergeOverride) : m_scenario.merge;
     prefs.SetRxMergeMode(merge);
     prefs.SetRxApplySync(m_scenario.applySync);
-    m_receiver->prepare(m_scenario.expectedUniverses());
+    if (m_referenceEnabled)
+        m_receiver->prepare(m_scenario.expectedUniverses());
+    else
+        emit message(tr("Reference receiver not used: the expect steps are skipped"));
 
     createSources();
     emit message(tr("Reference receiver: %1, sync %2. Preroll %3 ms")
@@ -109,6 +112,24 @@ void ScenarioRunner::stop()
     m_timer.stop();
     emit message(tr("Stopped"));
     finish(true);
+}
+
+void ScenarioRunner::answerCheck(int verdict, const QString & note)
+{
+    if (m_phase != Phase::WaitingCheck) return;
+    m_pausedMs += m_clock.elapsed() - m_checkStartedAt;
+
+    ScenarioStepResult result = m_pendingCheck;
+    result.passed = verdict != Failed;
+    result.skipped = verdict == Skipped;
+    result.detail = verdict == Passed ? tr("passed on the device") : verdict == Failed ? tr("FAILED on the device") : tr("skipped");
+    if (!note.trimmed().isEmpty()) result.detail += QStringLiteral(": %1").arg(note.trimmed());
+    if (!result.passed) m_runPassed = false;
+    m_results.push_back(result);
+    emit stepExecuted(result);
+
+    m_phase = Phase::Running;
+    onTimer();
 }
 
 void ScenarioRunner::createSources()
@@ -166,6 +187,7 @@ void ScenarioRunner::beginRun()
 
     m_phase = Phase::Running;
     emit runStarted(m_run);
+    m_pausedMs = 0;
     m_clock.start();
     onTimer();
 }
@@ -177,11 +199,12 @@ void ScenarioRunner::onTimer()
         case Phase::Idle: return;
         case Phase::Preroll:
         case Phase::Gap: beginRun(); return;
+        case Phase::WaitingCheck: return; // answerCheck() goes on
         case Phase::Running: break;
     }
 
     // Execute every step that is due, then wait for the next one
-    while (m_next < m_scenario.steps.size() && m_scenario.steps[m_next].t <= m_clock.elapsed())
+    while (m_next < m_scenario.steps.size() && m_scenario.steps[m_next].t <= now())
     {
         execute(m_scenario.steps[m_next], static_cast<int>(m_next));
         ++m_next;
@@ -195,7 +218,7 @@ void ScenarioRunner::onTimer()
 
 void ScenarioRunner::scheduleNext()
 {
-    const qint64 wait = m_scenario.steps[m_next].t - m_clock.elapsed();
+    const qint64 wait = m_scenario.steps[m_next].t - now();
     m_timer.start(static_cast<int>(std::max<qint64>(0, wait)));
 }
 
@@ -205,7 +228,46 @@ void ScenarioRunner::execute(const ScenarioStep & step, int index)
     result.run = m_run;
     result.index = index;
     result.planned = step.t;
-    result.actual = m_clock.elapsed();
+    result.actual = now();
+
+    // Operator steps
+    if (step.type == ScenarioStep::Type::Note)
+    {
+        result.detail = m_scenario.text(step);
+        m_results.push_back(result);
+        emit stepExecuted(result);
+        emit noteShown(m_run, index, result.detail);
+        return;
+    }
+    if (step.type == ScenarioStep::Type::Check)
+    {
+        result.check = true;
+        result.expect = true;
+        if (!m_manualChecks)
+        {
+            result.skipped = true;
+            result.detail = tr("not asked (no manual checks)");
+            m_results.push_back(result);
+            emit stepExecuted(result);
+            return;
+        }
+        // The timeline stops until answerCheck(); the sources keep sending their current state
+        m_pendingCheck = result;
+        m_checkStartedAt = m_clock.elapsed();
+        m_phase = Phase::WaitingCheck;
+        m_timer.stop();
+        emit checkRequested(m_run, index, m_scenario.text(step));
+        return;
+    }
+    if (step.isExpect() && !m_referenceEnabled)
+    {
+        result.expect = true;
+        result.skipped = true;
+        result.detail = tr("not evaluated (reference receiver not used)");
+        m_results.push_back(result);
+        emit stepExecuted(result);
+        return;
+    }
 
     if (step.isExpect())
     {
@@ -399,7 +461,7 @@ QString ScenarioRunner::resultsCsv() const
                    .arg(r.actual)
                    .arg(r.actual - r.planned)
                    .arg(quote(step.describe()))
-                   .arg(r.expect ? (r.passed ? QStringLiteral("passed") : QStringLiteral("FAILED")) : QStringLiteral("done"))
+                   .arg(r.expect ? (r.skipped ? QStringLiteral("skipped") : r.passed ? QStringLiteral("passed") : QStringLiteral("FAILED")) : QStringLiteral("done"))
                    .arg(quote(r.detail));
     }
     return csv;

@@ -75,7 +75,9 @@ struct ScenarioStepResult
     qint64 actual = 0; // ms from the start of the run, when executed
     bool expect = false;
     bool passed = true; // actions: always true
-    QString detail; // expect: what was read
+    QString detail; // expect: what was read; check: the answer and the operator's note
+    bool check = false; // a check step (manual verification on the device under test)
+    bool skipped = false; // expect without reference receiver, check not asked or skipped: neither passed nor failed
 };
 Q_DECLARE_METATYPE(ScenarioStepResult)
 
@@ -94,6 +96,11 @@ public:
     void setGapMs(int ms) { m_gapMs = qMax(0, ms); }
     // Reference receiver merge mode instead of the scenario's (-1: the scenario's)
     void setMergeOverride(int mode) { m_mergeOverride = mode; }
+    // Check steps: true = the run waits for answerCheck(); false = recorded as skipped (default)
+    void setManualChecks(bool on) { m_manualChecks = on; }
+    // Expect steps: false = recorded as skipped, the reference receiver is not used (e.g. sources
+    // sent in unicast to the device under test, which the reference receiver does not see)
+    void setReferenceEnabled(bool on) { m_referenceEnabled = on; }
 
     const Scenario & scenario() const { return m_scenario; }
     bool isRunning() const { return m_phase != Phase::Idle; }
@@ -109,6 +116,8 @@ public:
 public slots:
     void start();
     void stop(); // abort: sources stopped with Stream_Terminated
+    // Answer to the pending check (see checkRequested); note: free text for the report
+    void answerCheck(int verdict, const QString & note);
 
 signals:
     void runStarted(int run);
@@ -116,6 +125,9 @@ signals:
     void runFinished(int run, bool passed);
     void finished(bool allPassed, bool aborted);
     void message(const QString & text);
+    // A check step waits for answerCheck(): the timeline is paused, the sources keep sending
+    void checkRequested(int run, int index, const QString & question);
+    void noteShown(int run, int index, const QString & text);
 
 private slots:
     void onTimer();
@@ -127,9 +139,19 @@ private:
         Idle,
         Preroll,
         Running,
-        Gap
+        Gap,
+        WaitingCheck
     };
 
+public:
+    enum Verdict
+    {
+        Passed,
+        Failed,
+        Skipped
+    };
+
+private:
     struct SourceState
     {
         std::unique_ptr<sACNSentUniverse> sender;
@@ -163,6 +185,13 @@ private:
     int m_repeat = 1;
     int m_gapMs = 1500;
     int m_mergeOverride = -1;
+    bool m_manualChecks = false;
+    bool m_referenceEnabled = true;
+    // Time spent waiting for check answers in the current run, left out of the timeline
+    qint64 m_pausedMs = 0;
+    qint64 m_checkStartedAt = 0;
+    ScenarioStepResult m_pendingCheck;
+    qint64 now() const { return m_clock.elapsed() - m_pausedMs; }
     int m_run = 0;
     int m_runsDone = 0;
     int m_runsPassed = 0;

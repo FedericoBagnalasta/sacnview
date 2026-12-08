@@ -77,6 +77,7 @@ background-color:grey;
    <addaction name="actionMultiUniverse"/>
    <addaction name="actionPCAPPlayback"/>
    <addaction name="actionScenario"/>
+   <addaction name="actionReceiverTest"/>
    <addaction name="actionSyncFaults"/>
    <addaction name="separator"/>
    <addaction name="actionSettings"/>
@@ -424,6 +425,18 @@ background-color:grey;
    </property>
    <property name="toolTip">
     <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Fault injection on Universe Synchronization: suspend, slow down, delay or duplicate the sync packets, and a standalone sync master (advanced test mode)&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
+   </property>
+  </action>
+  <action name="actionReceiverTest">
+   <property name="icon">
+    <iconset resource="../res/resources.qrc">
+     <normaloff>:/icons/ledgreen.png</normaloff>:/icons/ledgreen.png</iconset>
+   </property>
+   <property name="text">
+    <string>Receiver Test</string>
+   </property>
+   <property name="toolTip">
+    <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Test a receiver (device under test): choose its modes and the tests, answer the checks on the device, save a report&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
    </property>
   </action>
   <action name="actionScenario">

@@ -1,0 +1,21 @@
+{
+  "name": "Sequence anomalies do not disturb a steady source",
+  "description": "While its levels stay the same, the source sends a duplicated packet, a jump of 50, an old sequence number and a gap of 3 lost packets. The output must stay steady (E1.31 6.7.2).",
+  "category": "Sequence",
+  "sources": {
+    "A": { "universe": 1, "priority": 100, "name": "Receiver test A" }
+  },
+  "steps": [
+    { "t": 0,    "do": "start", "source": "A" },
+    { "t": 1800, "do": "levels", "source": "A", "range": [1, 4], "value": 120 },
+    { "t": 2100, "expect": { "universe": 1, "range": [1, 4], "value": 120, "source": "A" } },
+    { "t": 2200, "note": "Watch the device: for the next 1.5 s the source sends sequence anomalies. Addresses 1-4 must stay at 120." },
+    { "t": 2300, "do": "sequence", "source": "A", "fault": "duplicate" },
+    { "t": 2700, "do": "sequence", "source": "A", "fault": "jump", "value": 50 },
+    { "t": 3100, "do": "sequence", "source": "A", "fault": "old", "value": 5 },
+    { "t": 3500, "do": "sequence", "source": "A", "fault": "drop", "value": 3 },
+    { "t": 3900, "expect": { "universe": 1, "range": [1, 4], "value": 120, "source": "A" } },
+    { "t": 4000, "check": "Did addresses 1-4 stay at 120, without flicker or loss of the source, during the anomalies?" },
+    { "t": 4100, "do": "stop", "source": "A" }
+  ]
+}

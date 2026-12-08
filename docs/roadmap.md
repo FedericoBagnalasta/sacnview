@@ -38,6 +38,9 @@ Stima indicativa: **S** = piccola modifica locale, **M** = più file con nuova i
 | R5 | Fault injection generale sulle sorgenti | Media | M | R0 |
 | R6 | Acquisizione dell'uscita del DUT e confronto automatico | Rimandata (possibile in futuro) | L | R1, R2 |
 | R7 | Log dei pacchetti e report dei test | Bassa | S-M | R2 |
+| R8 | Pacchetti malformati (robustezza del parser del ricevitore) | Proposta (8 dicembre 2026) | M | R2 |
+| R9 | Carico e stress (molte sorgenti e universi, raffiche, universi non ascoltati) | Proposta | M | R2 |
+| R10 | Condizioni di rete (riordino, jitter, perdita casuale) | Proposta | S-M | R5 |
 
 ### Quick win
 
@@ -61,7 +64,7 @@ Voci piccole e indipendenti, da fare anche prima di R1/R2. Stato dopo la fase 1:
 2. **Fase 1** — Quick win + R1 (ricevitore di riferimento) (completata; R3.1 fatto nella fase 3a).
 3. **Fase 2** — R2 (sequencer), usando R1 per verificare gli scenari su loopback (completata; il salvataggio della configurazione delle finestre Transmit è arrivato dopo la fase 3).
 4. **Fase 3** — R3, R4, R5 (le azioni di fault injection diventano anche azioni dello scenario), in tre commit: 3a R3, 3b R4 e 3c R5, tutte completate.
-5. **Fase 4** — R7 (R6 rimandata, possibile in futuro).
+5. **Fase 4** — R2.5 test guidati del ricevitore (fatto, [test-ricevitore.md](test-ricevitore.md)); poi R8 (pacchetti malformati), R9 e R10. R7 è in parte coperta dai report di R2.4 e R2.5; R6 rimandata, possibile in futuro.
 
 ---
 
@@ -152,6 +155,7 @@ scelte sono in [scelte-implementative.md](scelte-implementative.md), sezione "Sc
 | R2.3 Verifica sul ricevitore di riferimento, esito per passo e complessivo | fatto (controllo istantaneo) |
 | R2.4 Finestra Scenario: carica, avvia, ferma, ripeti, avanzamento, log, report | fatto |
 | R2.4 Salvataggio della configurazione delle finestre Transmit come scenario | fatto (pulsante From Transmit... nella finestra Scenario, [scenario-da-transmit.md](scenario-da-transmit.md)) |
+| R2.5 Test guidati del ricevitore: finestra Receiver Test, passi `check` e `note`, libreria di test per funzione del dispositivo, report Markdown | fatto (8 dicembre 2026, [test-ricevitore.md](test-ricevitore.md)) |
 | Azioni di fault injection | R3 fatto (fase 3a: `syncFault`, `syncSkip`, `syncMaster`); R4 fatto (fase 3b: `papSuspend`, `dmxSuspend`, chiavi PAP delle sorgenti); R5 fatto (fase 3c: `pause`, `terminateResume`, `sequence`, `cid` delle sorgenti, priorità fino a 255) |
 
 **Obiettivo.** Descrivere un test come file e rieseguirlo identico: più sorgenti, azioni a tempi
@@ -386,6 +390,25 @@ uscita fisica è di circa 23 ms; per misure più fini serve l'uscita in rete del
 - Report dell'esecuzione di uno scenario (Markdown o HTML): configurazione, passi, esiti, jitter.
 - Per catture dettagliate resta valido Wireshark (dissector E1.31) e la riproduzione PCAP già
   presente.
+
+---
+
+## R8-R10 — Proposte dell'8 dicembre 2026
+
+Scoperte rimaste dopo R1-R5 per chi prova un ricevitore embedded (STM32F429, lwIP). Ordine
+consigliato: R2.5 (fatta), R8, poi R9 e R10.
+
+- **R8 Pacchetti malformati.** Lunghezze incoerenti (campi length, pacchetto troncato, Slot Count
+  diverso dalla lunghezza reale o oltre 512), intestazione non valida (vector, ACN Packet
+  Identifier, CID nullo, universo 0 o oltre 63999), start code alternativi, bit Options
+  sconosciuti, sync malformati. Ogni caso come azione di scenario, così una batteria di robustezza
+  si riesegue a ogni versione del firmware. Serve un generatore di pacchetti grezzi separato dal
+  motore di trasmissione.
+- **R9 Carico e stress.** N sorgenti per M universi a frequenza configurabile, raffiche, traffico
+  su universi che il dispositivo non ascolta (filtro multicast), più sorgenti dello stesso universo
+  di quelle che il firmware gestisce.
+- **R10 Condizioni di rete.** Riordino dei pacchetti, jitter e ritardi variabili, perdita casuale a
+  percentuale (oltre alle anomalie una tantum di R5.5).
 
 ---
 

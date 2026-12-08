@@ -1,0 +1,23 @@
+{
+  "name": "Per-address priority: winner per address",
+  "description": "Source A sends per-address priorities (0xDD): 150 on 1-4, 50 on 5-8. Source B sends priority 100 for the whole universe. A wins 1-4, B wins 5-8.",
+  "category": "Per-address priority",
+  "requires": ["pap"],
+  "sources": {
+    "A": { "universe": 1, "priority": 100, "priorityMode": "perAddress", "name": "Receiver test A",
+           "pap": [ { "range": [1, 4], "value": 150 }, { "range": [5, 8], "value": 50 } ] },
+    "B": { "universe": 1, "priority": 100, "name": "Receiver test B" }
+  },
+  "steps": [
+    { "t": 0,    "do": "start", "source": ["A", "B"] },
+    { "t": 1800, "do": "levels", "source": "A", "range": [1, 8], "value": 60 },
+    { "t": 1800, "do": "levels", "source": "B", "range": [1, 8], "value": 180 },
+    { "t": 2100, "expect": { "universe": 1, "range": [1, 4], "value": 60, "source": "A" } },
+    { "t": 2100, "expect": { "universe": 1, "range": [5, 8], "value": 180, "source": "B" } },
+    { "t": 2200, "check": "Universe {u1}: do addresses 1-4 show 60 (source A, per-address priority 150) and addresses 5-8 show 180 (source B, 100 beats 50)?" },
+    { "t": 2300, "do": "pap", "source": "A", "range": [5, 8], "value": 200 },
+    { "t": 2700, "expect": { "universe": 1, "range": [5, 8], "value": 60, "source": "A" } },
+    { "t": 2800, "check": "A raised the per-address priority of 5-8 to 200: do addresses 5-8 show 60 (source A)?" },
+    { "t": 2900, "do": "stop", "source": ["A", "B"] }
+  ]
+}

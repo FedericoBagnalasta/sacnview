@@ -1,0 +1,24 @@
+{
+  "name": "Synchronization lost with Force_Synchronization 1",
+  "description": "Universe synchronized with Force_Synchronization 1: when the sync packets stop, the new levels are held until the sync is lost (2.5 s), then the receiver leaves synchronization and applies them. Enable Universe Synchronization on the device.",
+  "category": "Synchronization",
+  "requires": ["sync"],
+  "receiver": { "sync": true },
+  "sources": {
+    "A": { "universe": 1, "sync": 3, "forceSync": true, "name": "Receiver test A" }
+  },
+  "steps": [
+    { "t": 0,    "do": "start", "source": "A" },
+    { "t": 1800, "do": "levels", "source": "A", "range": [1, 4], "value": 100 },
+    { "t": 2100, "expect": { "universe": 1, "range": [1, 4], "value": 100, "source": "A" } },
+    { "t": 2150, "check": "Universe {u1}, synchronized on address {u3}: do addresses 1-4 show 100?" },
+    { "t": 2180, "note": "Watch the device: the sync packets stop now and the levels change to 150. The device must keep 100 for about 2.5 s, then show 150." },
+    { "t": 2200, "do": "syncFault", "address": 3, "suspended": true },
+    { "t": 2300, "do": "levels", "source": "A", "range": [1, 4], "value": 150 },
+    { "t": 2700, "expect": { "universe": 1, "range": [1, 4], "value": 100 } },
+    { "t": 6000, "expect": { "universe": 1, "range": [1, 4], "value": 150, "source": "A" } },
+    { "t": 6100, "check": "Did the device keep 100 for about 2.5 s, then show 150 once the sync was lost?" },
+    { "t": 6200, "do": "syncFault", "address": 3 },
+    { "t": 6300, "do": "stop", "source": "A" }
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "name": "Source timeout: lost after 2.5 s",
+  "description": "The source goes silent without Stream_Terminated: the receiver must keep it for the network data loss timeout (2.5 s, E1.31 6.7.1), then drop it.",
+  "category": "Basics",
+  "sources": {
+    "A": { "universe": 1, "priority": 100, "name": "Receiver test A" }
+  },
+  "steps": [
+    { "t": 0,    "do": "start", "source": "A" },
+    { "t": 1800, "do": "levels", "source": "A", "range": [1, 4], "value": 150 },
+    { "t": 2100, "expect": { "universe": 1, "range": [1, 4], "value": 150, "source": "A" } },
+    { "t": 2200, "check": "Universe {u1}: do addresses 1-4 show 150?" },
+    { "t": 2300, "note": "Watch the device: the source goes silent now, without Stream_Terminated. It must be kept for about 2.5 s, then lost." },
+    { "t": 2500, "do": "stop", "source": "A", "terminate": false },
+    { "t": 3500, "expect": { "universe": 1, "range": [1, 4], "value": 150, "source": "A" } },
+    { "t": 6000, "expect": { "universe": 1, "range": [1, 4], "value": null } },
+    { "t": 6200, "check": "Did the device keep addresses 1-4 at 150 for about 2.5 s after the source went silent, then apply its data loss behavior?" }
+  ]
+}
