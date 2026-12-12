@@ -46,7 +46,7 @@ public:
     void setCID(const CID & cid);
     const CID & cid() const { return m_cid; }
 
-    bool isRunning() const { return m_timer.isActive(); }
+    bool isRunning() const { return m_tx != nullptr; }
     quint32 packetsSent() const { return m_sent; }
 
 public slots:
@@ -57,11 +57,10 @@ private:
 
     void send();
     void recreate();
-    int pollIntervalMs() const;
 
     QTimer m_timer;
-    QElapsedTimer m_clock; // start of the current rate period
-    quint64 m_periodSent = 0; // packets sent in the current rate period
+    QElapsedTimer m_clock; // started with the master
+    qint64 m_nextNs = 0; // when the next packet is due, on m_clock
     std::unique_ptr<sACNSynchronizationTX> m_tx;
     quint16 m_address = 1;
     double m_rateHz = 30;

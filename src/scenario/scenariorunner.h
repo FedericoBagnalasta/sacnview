@@ -199,7 +199,7 @@ private:
     bool m_runPassed = true;
     // Only one runner at a time changes the receive preferences and the sync faults (a second one
     // would save the first one's values and restore them at its end): start() refuses otherwise
-    static std::atomic<const ScenarioRunner *> s_active;
+    static std::atomic_bool s_busy;
     // Reference receiver settings before the scenario, restored at the end
     Preferences::RxMergeMode m_savedMerge = Preferences::RxMergeMode::HTP;
     bool m_savedApplySync = false;

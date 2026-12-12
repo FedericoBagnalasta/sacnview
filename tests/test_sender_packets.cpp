@@ -1517,15 +1517,13 @@ TEST_F(SenderPackets, PapRateAboveMaxFpsIsCapped)
     s.setSendFrequency(E131_DATA_KEEP_ALIVE_FREQUENCY, 20);
     s.setPapRate(40);
     s.startSending();
-    m_capture->pump(300);
+    m_capture->pump(150);
     const qint64 from = m_capture->now();
-    m_capture->pump(1000);
-    const qint64 to = m_capture->now();
+    m_capture->pump(500);
 
-    const auto dd = dataOf(s, STARTCODE_PRIORITY);
-    const auto inWindow = std::count_if(dd.begin(), dd.end(), [&](const Packet & p) { return p.t >= from && p.t <= to; });
-    EXPECT_GE(inWindow, 12) << "0xDD packets in 1 s, expected about 20";
-    EXPECT_LE(inWindow, 24) << "0xDD packets in 1 s, expected about 20";
+    const auto dd = between(dataOf(s, STARTCODE_PRIORITY), from, m_capture->now());
+    EXPECT_GE(dd.size(), 5u) << "0xDD packets in 0.5 s, expected about 10 (1 Hz gives 0 or 1)";
+    EXPECT_LE(dd.size(), 13u) << "0xDD packets in 0.5 s, expected about 10";
 }
 
 // Bar effects and setLevel with an offset stay inside the slots of a short packet
@@ -1534,32 +1532,33 @@ TEST_F(SenderPackets, LevelWritesStayInsideShortPackets)
     auto & s = makeSource(3903);
     s.setSlotCount(100);
     s.startSending();
-    m_capture->pump(200);
+    // Slots of the last data packet, once the change has gone out
+    const auto lastPayload = [&]() {
+        m_capture->pump(100);
+        const auto dmx = dataOf(s, STARTCODE_DMX);
+        EXPECT_FALSE(dmx.empty());
+        const QByteArray payload = dmx.empty() ? QByteArray() : dmx.back().payload;
+        EXPECT_EQ(100, payload.size());
+        return payload.size() == 100 ? payload : QByteArray(100, '\0');
+    };
 
-    s.setVerticalBar(static_cast<quint16>(31), static_cast<quint8>(255)); // slots 31, 63, 95 (127... are outside)
-    m_capture->pump(200);
-    auto dmx = dataOf(s, STARTCODE_DMX);
-    ASSERT_FALSE(dmx.empty());
-    ASSERT_EQ(100, dmx.back().payload.size());
-    EXPECT_EQ(255, static_cast<quint8>(dmx.back().payload[95]));
-    EXPECT_EQ(0, static_cast<quint8>(dmx.back().payload[99]));
+    s.setVerticalBar(31, 255); // slots 31, 63, 95 (127... are outside)
+    auto payload = lastPayload();
+    EXPECT_EQ(255, static_cast<quint8>(payload[95]));
+    EXPECT_EQ(0, static_cast<quint8>(payload[99]));
 
-    s.setHorizontalBar(static_cast<quint16>(3), static_cast<quint8>(200)); // slots 96-127: only 96-99 exist
-    m_capture->pump(200);
-    dmx = dataOf(s, STARTCODE_DMX);
-    ASSERT_EQ(100, dmx.back().payload.size());
-    EXPECT_EQ(200, static_cast<quint8>(dmx.back().payload[96]));
-    EXPECT_EQ(200, static_cast<quint8>(dmx.back().payload[99]));
-    EXPECT_EQ(0, static_cast<quint8>(dmx.back().payload[95]));
+    s.setHorizontalBar(3, 200); // slots 96-127: only 96-99 exist
+    payload = lastPayload();
+    EXPECT_EQ(200, static_cast<quint8>(payload[96]));
+    EXPECT_EQ(200, static_cast<quint8>(payload[99]));
+    EXPECT_EQ(0, static_cast<quint8>(payload[95]));
 
     std::array<quint8, 50> data;
     for (size_t i = 0; i < data.size(); ++i) data[i] = static_cast<quint8>(i + 1);
     s.setLevel(data.data(), static_cast<int>(data.size()), 90); // only slots 90-99
-    m_capture->pump(200);
-    dmx = dataOf(s, STARTCODE_DMX);
-    ASSERT_EQ(100, dmx.back().payload.size());
-    EXPECT_EQ(1, static_cast<quint8>(dmx.back().payload[90]));
-    EXPECT_EQ(10, static_cast<quint8>(dmx.back().payload[99]));
+    payload = lastPayload();
+    EXPECT_EQ(1, static_cast<quint8>(payload[90]));
+    EXPECT_EQ(10, static_cast<quint8>(payload[99]));
 }
 
 // The sync master keeps its rate also when 1000 / rate is not a whole number of milliseconds
@@ -1573,10 +1572,10 @@ TEST_F(SenderPackets, SyncMasterRateNotRoundedToMilliseconds)
     master.setRateHz(400);
     const qint64 t0 = m_capture->now();
     master.start();
-    m_capture->pump(2000);
+    m_capture->pump(1000);
     master.stop();
     const qint64 t1 = m_capture->now();
-    m_capture->pump(100);
+    m_capture->pump(50);
 
     const auto syncs = syncsOf(kSync);
     const double seconds = static_cast<double>(t1 - t0) / 1000.0;

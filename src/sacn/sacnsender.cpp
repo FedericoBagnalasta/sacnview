@@ -69,12 +69,6 @@ sACNSentUniverse::sACNSentUniverse(int universe)
 sACNSentUniverse::~sACNSentUniverse()
 {
     stopSending();
-
-    if (m_checkTimeoutTimer)
-    {
-        m_checkTimeoutTimer->stop();
-        delete m_checkTimeoutTimer;
-    }
 }
 
 void sACNSentUniverse::startSending(bool preview)
@@ -141,11 +135,13 @@ void sACNSentUniverse::startSending(bool preview)
     int seconds = Preferences::Instance().GetNumSecondsOfSacn();
     if (seconds > 0)
     {
-        m_checkTimeoutTimer = new QTimer(this);
-        connect(m_checkTimeoutTimer, &QTimer::timeout, this, &sACNSentUniverse::doTimeout);
-        m_checkTimeoutTimer->setSingleShot(true);
-        m_checkTimeoutTimer->setInterval(1000 * seconds);
-        m_checkTimeoutTimer->start();
+        if (!m_checkTimeoutTimer)
+        {
+            m_checkTimeoutTimer = new QTimer(this);
+            m_checkTimeoutTimer->setSingleShot(true);
+            connect(m_checkTimeoutTimer, &QTimer::timeout, this, &sACNSentUniverse::doTimeout);
+        }
+        m_checkTimeoutTimer->start(1000 * seconds);
     }
 }
 
@@ -156,14 +152,8 @@ void sACNSentUniverse::stopSending(bool terminate)
 
     if (m_papHandoverTimer) m_papHandoverTimer->stop();
     if (m_dmxStartTimer) m_dmxStartTimer->stop();
-    // The transmit timeout belongs to this transmission: a timer left running would stop the next
-    // one (startSending() creates a new timer) before its own timeout
-    if (m_checkTimeoutTimer)
-    {
-        m_checkTimeoutTimer->stop();
-        m_checkTimeoutTimer->deleteLater();
-        m_checkTimeoutTimer = Q_NULLPTR;
-    }
+    // The transmit timeout belongs to this transmission: left running it would stop the next one early
+    if (m_checkTimeoutTimer) m_checkTimeoutTimer->stop();
     // Fault injection suspensions end with the transmission
     m_dmxSuspended = m_papSuspended = false;
 
@@ -263,11 +253,8 @@ void sACNSentUniverse::setVerticalBar(quint16 index, quint8 level)
     {
         CStreamServer::getInstance()->editUniverse(m_handle, m_slotData, [&]() {
             memset(m_slotData, 0, m_slotCount);
-            for (int i = 0; i < 16; i++)
-            {
-                // The buffer holds only m_slotCount slots
-                if ((i * 32) + index < m_slotCount) m_slotData[(i * 32) + index] = level;
-            }
+            // Every 32 slots, within the slots of the packet (the buffer holds only m_slotCount)
+            for (int slot = index; slot < m_slotCount; slot += 32) m_slotData[slot] = level;
             return true;
         });
     }
@@ -373,7 +360,7 @@ void sACNSentUniverse::setPapRate(float hz)
 {
     m_papRate = std::max(0.0f, hz);
     if (!m_isSending || !m_priorityActive) return;
-    CStreamServer::getInstance()->setKeepAliveRate(m_priorityHandle, effectivePapRate());
+    CStreamServer::getInstance()->setKeepAliveRate(m_priorityHandle, papKeepAliveRate());
 }
 
 void sACNSentUniverse::pause(int ms)
@@ -434,7 +421,7 @@ void sACNSentUniverse::createPriorityUniverse()
         effectivePapSlotCount(),
         m_perChannelPriorities,
         m_priorityHandle,
-        effectivePapRate(),
+        papKeepAliveRate(),
         m_maxSendFreq,
         unicastAddress,
         m_version);
@@ -607,8 +594,6 @@ void sACNSentUniverse::setSendFrequency(float minimum, float maximum)
 
 void sACNSentUniverse::doTimeout()
 {
-    delete m_checkTimeoutTimer;
-    m_checkTimeoutTimer = Q_NULLPTR;
     stopSending();
     emit sendingTimeout();
     qDebug() << "Source " << this->name() << " timeout";
@@ -1459,7 +1444,9 @@ void CStreamServer::setSendFrequency(uint handle, float minimum, float maximum)
     {
         if (maximum <= 0) maximum = E1_11::MAX_REFRESH_RATE_HZ;
 
-        if (minimum <= 0 || minimum > maximum) minimum = E1_11::MIN_REFRESH_RATE_HZ;
+        // A keep-alive rate above the maximum rate runs at the maximum rate
+        if (minimum <= 0) minimum = E1_11::MIN_REFRESH_RATE_HZ;
+        minimum = std::min(minimum, maximum);
 
         typedef std::chrono::microseconds period_t;
         m_multiverse[handle].send_interval.SetInterval(

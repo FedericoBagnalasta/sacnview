@@ -249,13 +249,13 @@ void SyncFaultWindow::toggleMaster()
     {
         const QString dest = m_leMasterDest->text().trimmed();
         const QHostAddress unicast(dest);
-        // A mistyped address would be null, i.e. multicast: refuse it instead
-        if (!dest.isEmpty() && (unicast.isNull() || unicast.protocol() != QAbstractSocket::IPv4Protocol))
+        // A mistyped address would be null, i.e. multicast: refuse it instead (empty text = multicast)
+        if (!dest.isEmpty() && unicast.protocol() != QAbstractSocket::IPv4Protocol)
         {
             QMessageBox::warning(this, tr("Sync master"), tr("\"%1\" is not a valid IPv4 address (leave it empty for multicast)").arg(dest));
             return;
         }
-        m_master->setDestination(dest.isEmpty() ? QHostAddress() : unicast);
+        m_master->setDestination(unicast);
         m_master->setAddress(static_cast<quint16>(m_sbMasterAddress->value()));
         m_master->setRateHz(m_sbMasterRate->value());
         m_master->start();

@@ -49,7 +49,7 @@ ScenarioReceiver::Address ListenerReceiver::read(quint16 universe, int address0)
 // ScenarioRunner
 // -------------------------------------------------------------------------------------------
 
-std::atomic<const ScenarioRunner *> ScenarioRunner::s_active{nullptr};
+std::atomic_bool ScenarioRunner::s_busy{false};
 
 ScenarioRunner::ScenarioRunner(const Scenario & scenario, ScenarioReceiver * receiver, QObject * parent)
     : QObject(parent), m_scenario(scenario), m_receiver(receiver), m_timer(this)
@@ -87,8 +87,7 @@ void ScenarioRunner::start()
     m_run = m_runsDone = m_runsPassed = 0;
 
     // Another runner (Scenario or Receiver Test window) is changing the preferences and sync faults
-    const ScenarioRunner * none = nullptr;
-    if (!s_active.compare_exchange_strong(none, this))
+    if (s_busy.exchange(true))
     {
         emit message(tr("Another scenario or receiver test is running: stop it first"));
         // Queued: a caller that connects to finished and then enters its event loop still gets it
@@ -454,8 +453,7 @@ void ScenarioRunner::finish(bool aborted)
     m_receiver->release();
     Preferences::Instance().SetRxMergeMode(m_savedMerge);
     Preferences::Instance().SetRxApplySync(m_savedApplySync);
-    const ScenarioRunner * self = this;
-    s_active.compare_exchange_strong(self, nullptr);
+    s_busy = false; // finish() is reached only by the runner that started
     m_phase = Phase::Idle;
     const bool allPassed = !aborted && m_runsDone == m_repeat && m_runsPassed == m_runsDone;
     emit finished(allPassed, aborted);

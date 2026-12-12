@@ -20,6 +20,7 @@
 sACNSyncMaster::sACNSyncMaster(QObject * parent) : QObject(parent), m_timer(this), m_cid(CID::CreateCid())
 {
     m_timer.setTimerType(Qt::PreciseTimer);
+    m_timer.setSingleShot(true); // send() arms it for the next packet
     connect(&m_timer, &QTimer::timeout, this, &sACNSyncMaster::send);
 }
 
@@ -38,17 +39,8 @@ void sACNSyncMaster::setRateHz(double rateHz)
     m_rateHz = std::clamp(rateHz, 0.1, 1000.0);
     if (!isRunning()) return;
     // The new rate counts from now
-    m_timer.setInterval(pollIntervalMs());
-    m_clock.start();
-    m_periodSent = 0;
-}
-
-int sACNSyncMaster::pollIntervalMs() const
-{
-    // The timer only has millisecond resolution: it polls at twice the rate (at least every
-    // millisecond) and send() emits the packets that are due, so the average rate is the one set
-    // (1000 / rate rounded to whole milliseconds would give e.g. 1000 Hz for 700 Hz)
-    return std::max(1, static_cast<int>(500.0 / m_rateHz));
+    m_nextNs = m_clock.nsecsElapsed();
+    m_timer.start(0);
 }
 
 void sACNSyncMaster::setDestination(const QHostAddress & destination)
@@ -76,9 +68,8 @@ void sACNSyncMaster::start()
     if (isRunning()) return;
     m_tx = std::make_unique<sACNSynchronizationTX>(m_cid, m_address, nullptr, m_destination);
     m_sent = 0;
-    m_periodSent = 0;
     m_clock.start();
-    m_timer.start(pollIntervalMs());
+    m_nextNs = 0;
     send();
 }
 
@@ -91,19 +82,18 @@ void sACNSyncMaster::stop()
 void sACNSyncMaster::send()
 {
     if (!m_tx) return;
-    // Packets due since the start of the period: one at once, then one every 1 / rate
-    const auto due = static_cast<quint64>(std::floor(static_cast<double>(m_clock.nsecsElapsed()) * m_rateHz / 1e9)) + 1;
-    // A late timer catches up with a few packets at most, then the period restarts
-    constexpr quint64 kMaxBurst = 3;
-    for (quint64 n = 0; m_periodSent < due && n < kMaxBurst; ++n)
+    // Each packet is due one period after the previous one, not after the (whole-millisecond)
+    // timer: the average rate is the one set (a 1000 / rate ms timer gave e.g. 1000 Hz for 700 Hz)
+    const qint64 periodNs = std::llround(1e9 / m_rateHz);
+    const qint64 now = m_clock.nsecsElapsed();
+    // A late timer catches up with a few packets at most, then the timing restarts from now
+    constexpr int kMaxBurst = 3;
+    for (int n = 0; now >= m_nextNs && n < kMaxBurst; ++n)
     {
         m_tx->sendSynchronizationPacket();
         ++m_sent;
-        ++m_periodSent;
+        m_nextNs += periodNs;
     }
-    if (m_periodSent < due)
-    {
-        m_clock.start();
-        m_periodSent = 1;
-    }
+    if (now >= m_nextNs) m_nextNs = now + periodNs;
+    m_timer.start(static_cast<int>((m_nextNs - now + 999999) / 1000000));
 }
