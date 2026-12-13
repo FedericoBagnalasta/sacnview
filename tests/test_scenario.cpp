@@ -25,6 +25,7 @@
 #include <memory>
 
 #include "sacn/sacnlistener.h"
+#include "sacn/sacnsender.h"
 #include "sacn/streamcommon.h"
 #include "scenario/scenario.h"
 #include "scenario/scenariorunner.h"
@@ -376,6 +377,29 @@ TEST(ScenarioRun, PriorityPreviewAndStopActions)
 // -------------------------------------------------------------------------------------------
 // Sync fault injection (roadmap R3, docs/fault-injection-sync.md)
 // -------------------------------------------------------------------------------------------
+
+// A scenario with only a syncSkip on an address drops its pending jump at the end, and leaves the
+// other faults of the address (set by hand in the Sync Faults window) as they were
+TEST(ScenarioRun, SyncSkipOnlyKeepsManualFaults)
+{
+    constexpr quint16 kAddress = 4390;
+    CStreamServer::SyncFault manual;
+    manual.everyN = 3;
+    CStreamServer::getInstance()->setSyncFault(kAddress, manual);
+
+    const Scenario scenario = parse(QStringLiteral(R"({
+      "sources": { "A": { "universe": 4391 } },
+      "steps": [
+        { "t": 0,   "do": "start", "source": "A" },
+        { "t": 300, "do": "syncSkip", "address": 4390, "value": 5 },
+        { "t": 600, "expect": { "universe": 4391, "value": 0 } }
+      ]
+    })"));
+    const RunOutcome o = run(scenario, 1);
+    ASSERT_TRUE(o.finished) << "timeout";
+    EXPECT_EQ(3, CStreamServer::getInstance()->syncFault(kAddress).everyN) << "manual fault removed by the scenario";
+    CStreamServer::getInstance()->clearSyncFault(kAddress);
+}
 
 TEST(ScenarioFormat, SyncFaultActions)
 {

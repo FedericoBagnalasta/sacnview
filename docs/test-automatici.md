@@ -85,9 +85,9 @@ fallivano proprio per questo, su un solo pacchetto.
 
 ## Esito
 
-Tutti i test passano in CI (GitHub Actions, `windows-2022`, Qt 6.8.3, MSVC 2022, Debug): 44 test
-di pacchetti, 23 del ricevitore, 20 degli scenari e gli 8 dell'upstream. Lo step dei test dura
-circa 585 s (578 s prima delle correzioni di R2.7, 370 s prima dei casi limite del catalogo, R2.6; 268 s prima del test del ricevitore, 263 s prima del salvataggio delle finestre
+Tutti i test passano in CI (GitHub Actions, `windows-2022`, Qt 6.8.3, MSVC 2022, Debug): 51 test
+di pacchetti, 24 del ricevitore, 21 degli scenari e gli 8 dell'upstream. Lo step dei test dura
+circa 610 s (585 s prima delle correzioni di R2.8, 578 s prima di quelle di R2.7, 370 s prima dei casi limite del catalogo, R2.6; 268 s prima del test del ricevitore, 263 s prima del salvataggio delle finestre
 Transmit, 260 s prima del lock sui buffer,
 230 s prima della fase 3c, 206 s prima della 3b, 175 s prima della 3a, 86 s prima della fase 2, 65 s
 prima della fase 1): circa 72 s sono le 10 esecuzioni del criterio di accettazione di R2 e circa
@@ -101,7 +101,9 @@ riferimento accetta i livelli di una sorgente partita con il solo 0xDD solo dopo
 (21: controllo spostato). Il test 41 (matrice LTP) è fallito in due esecuzioni su tre: con circa
 100 passi `levels` allo stesso istante il runner resta indietro e l'ultimo pacchetto di A può
 arrivare dopo il cambio di B, 100 ms più tardi (indirizzi 92, 94, 96 vinti da A). Ora le tre fasi
-dei cambi distano 300-400 ms; nelle due matrici anche 0xDD a 10 Hz e controlli più tardi.
+dei cambi distano 300-400 ms; nelle due matrici anche 0xDD a 10 Hz e controlli più tardi. In R2.8
+è fallito ancora una volta (indirizzo 96): le fasi della matrice LTP ora distano 1 s (1800, 2800 e
+3800 ms, controlli a 4300 ms).
 
 Nelle prime esecuzioni del test del ricevitore (R2.5) fallivano i test dei segnaposto `{uN}`:
 l'espressione regolare aveva perso le barre rovesciate scrivendo il file dalla shell (ora è una

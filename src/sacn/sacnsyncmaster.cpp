@@ -60,13 +60,22 @@ void sACNSyncMaster::setCID(const CID & cid)
 void sACNSyncMaster::recreate()
 {
     // A new stream (sequence from the start) with the new identity or destination
-    if (m_tx) m_tx = std::make_unique<sACNSynchronizationTX>(m_cid, m_address, nullptr, m_destination);
+    if (m_tx) newStream();
+}
+
+void sACNSyncMaster::newStream()
+{
+    // The sequence goes on from the previous stream: restarting from 1, a receiver that saw the
+    // same CID recently would drop the packets as old ones (E1.31 6.7.2)
+    const quint8 sequence = m_tx ? m_tx->sequence() : m_lastSequence;
+    m_tx = std::make_unique<sACNSynchronizationTX>(m_cid, m_address, nullptr, m_destination);
+    if (sequence) m_tx->skipSequence(sequence);
 }
 
 void sACNSyncMaster::start()
 {
     if (isRunning()) return;
-    m_tx = std::make_unique<sACNSynchronizationTX>(m_cid, m_address, nullptr, m_destination);
+    newStream();
     m_sent = 0;
     m_clock.start();
     m_nextNs = 0;
@@ -76,6 +85,7 @@ void sACNSyncMaster::start()
 void sACNSyncMaster::stop()
 {
     m_timer.stop();
+    if (m_tx) m_lastSequence = m_tx->sequence();
     m_tx.reset();
 }
 

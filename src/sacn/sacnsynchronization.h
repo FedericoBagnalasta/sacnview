@@ -42,6 +42,7 @@ public:
     void sendSynchronizationPacket(bool newSequence = true);
     // Fault injection: the next packet jumps the sequence number by count + 1
     void skipSequence(quint8 count);
+    quint8 sequence(); // of the last packet sent
     const CID & cid() const { return m_cid; }
     const QHostAddress & destination() const { return m_destination; }
     tsyncAddress syncAddress() const { return m_syncAddress; }

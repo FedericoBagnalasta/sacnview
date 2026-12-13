@@ -43,7 +43,9 @@ Gli altri due casi della roadmap c'erano già:
 
 Le sospensioni finiscono con lo stop della sorgente (anche con i riavvii interni, per esempio il
 cambio di universo); ritardo, Slot Count e frequenza dello 0xDD restano impostati. Uno stop con i
-livelli sospesi manda comunque i 3 Stream_Terminated.
+livelli sospesi manda comunque i 3 Stream_Terminated. I 3 Stream_Terminated dello 0xDD escono di
+seguito, come quelli dello 0x00 (da R2.8; prima seguivano il keep-alive dello 0xDD e duravano fino
+a 2 s, e una sorgente riavviata nel frattempo con lo stesso CID veniva terminata di nuovo).
 
 ## Azioni e chiavi degli scenari
 

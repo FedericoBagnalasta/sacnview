@@ -158,6 +158,7 @@ scelte sono in [scelte-implementative.md](scelte-implementative.md), sezione "Sc
 | R2.5 Test guidati del ricevitore: finestra Receiver Test, passi `check` e `note`, libreria di test per funzione del dispositivo, report Markdown | fatto (8 dicembre 2026, [test-ricevitore.md](test-ricevitore.md)) |
 | R2.6 Casi limite del catalogo `sACN_receiver_casi_limite_1.xlsx` nella libreria del test del ricevitore (27 test, matrici delle 144 combinazioni di merge) | fatto (8 dicembre 2026, [test-ricevitore-casi-limite.md](test-ricevitore-casi-limite.md)); i casi saltati per pacchetti malformati passano a R8, quelli che dipendono da N o da decisioni aperte restano in attesa |
 | R2.7 Correzioni dalla code review del branch (timeout di trasmissione, un runner alla volta, frequenza dello 0xDD, scritture oltre il buffer, sync master) | fatto (8 dicembre 2026, [correzioni-review.md](correzioni-review.md)) |
+| R2.8 Correzioni dalla seconda code review e dalle review ripetute (gruppi di sync, guasti a tempo, Stream_Terminated dello 0xDD, riavvio della sorgente, sync master, `syncSkip`, sorgente terminata nel ricevitore) | fatto (13 dicembre 2026, [correzioni-review.md](correzioni-review.md)) |
 | Azioni di fault injection | R3 fatto (fase 3a: `syncFault`, `syncSkip`, `syncMaster`); R4 fatto (fase 3b: `papSuspend`, `dmxSuspend`, chiavi PAP delle sorgenti); R5 fatto (fase 3c: `pause`, `terminateResume`, `sequence`, `cid` delle sorgenti, priorità fino a 255) |
 
 **Obiettivo.** Descrivere un test come file e rieseguirlo identico: più sorgenti, azioni a tempi

@@ -64,7 +64,10 @@ Decise il 2 dicembre 2026, come nel ricevitore in prova.
 
 - **Niente "hold last look"**: una sorgente esce dal merge al timeout di 2,5 s senza dati, oppure
   subito quando arriva Stream_Terminated (upstream la teneva ancora 1 s). Viene cancellata dalla
-  lista quando sono scaduti i dati e, se li inviava, gli 0xDD.
+  lista quando sono scaduti i dati e, se li inviava, gli 0xDD. Con Stream_Terminated risulta persa
+  subito (da R2.8): se riparte con lo stesso CID è una sorgente nuova (in LTP il cambio più
+  recente, non sincronizzata fino al primo sync), anche dopo pochi millisecondi. Torna solo con un
+  pacchetto 0x00: uno 0xDD arrivato dopo la terminazione non la riporta nel merge.
 - **I dati Preview non entrano mai nel merge.** La sorgente resta visibile nella lista se è attiva
   "Show Blind/Visualizer sources (never merged)" nelle Preferenze; una sorgente che esce da
   Preview è nuova per l'LTP.
@@ -138,6 +141,7 @@ ricezione reale. Il risultato si legge con `mergedLevelsOnly()` e `mergedLevel()
 | `ReceiverMerge.PreviewDataNotMerged` | dati Preview visibili ma mai nel merge; la sorgente entra uscendo da Preview ed esce tornandoci |
 | `ReceiverMerge.LtpSourceLeavingPreviewIsNew` | LTP: una sorgente che esce da Preview è il cambio più recente |
 | `ReceiverMerge.TerminatedSourceLeavesAtOnce` | Stream_Terminated: la sorgente esce dal merge subito |
+| `ReceiverMerge.LtpTerminatedSourceReturnsAsNew` | dopo Stream_Terminated la sorgente è persa subito; se torna con lo stesso CID è il cambio più recente (R2.8) |
 | `ReceiverMerge.SourceLostAtDataLossTimeout` | sorgente ancora valida a 2 s, persa e fuori dal merge a 2,7 s |
 | `ReceiverMerge.PriorityChangeRemergesButIsNotLtpChange` | cambio di priorità della sorgente applicato subito (LTP e HTP); tornata alla stessa priorità vince di nuovo l'ultimo cambio di livello |
 

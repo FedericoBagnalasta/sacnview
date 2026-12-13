@@ -123,6 +123,12 @@ void ttimer::Reset()
     tockout.Set(Tock_GetTock().Get() + interval);
 }
 
+tock::resolution_t ttimer::Remaining() const
+{
+    const auto left = tockout.Get() - Tock_GetTock().Get();
+    return left > tock::resolution_t::zero() ? left : tock::resolution_t::zero();
+}
+
 bool ttimer::Expired() const
 {
     return (Tock_GetTock().Get()) >= tockout.Get();

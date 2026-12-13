@@ -288,6 +288,11 @@ private slots:
 
 private:
 
+    // Stop and start again (new universe, CID, slot count, password) keeping the levels sent and the
+    // suspensions; sameStream (same CID and universe): removed without Stream_Terminated
+    void restartSending(quint16 slotsSent, bool sameStream);
+    QByteArray m_restartLevels; // levels for the next startSending() (restartSending)
+
     bool m_isSending;
     // The handle for the CStreamServer universe
     uint m_handle;
@@ -505,7 +510,8 @@ public:
     void setSyncFault(quint16 syncAddress, const SyncFault & fault);
     SyncFault syncFault(quint16 syncAddress);
     std::map<quint16, SyncFault> syncFaults();
-    void clearSyncFault(quint16 syncAddress) { setSyncFault(syncAddress, SyncFault()); }
+    void clearSyncFault(quint16 syncAddress); // also drops a pending skipSyncSequence()
+    void clearSyncSkip(quint16 syncAddress); // only drops a pending skipSyncSequence()
     void clearSyncFaults();
     // R3.5: the next sync packet of every stream of the address jumps its sequence by count + 1
     void skipSyncSequence(quint16 syncAddress, quint8 count);

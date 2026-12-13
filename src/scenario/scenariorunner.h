@@ -178,6 +178,7 @@ private:
     std::vector<SourceState> m_sources;
     std::vector<ScenarioStepResult> m_results;
     std::set<quint16> m_syncFaultAddresses; // addresses whose sync faults the scenario set
+    std::set<quint16> m_syncSkipAddresses; // addresses with a syncSkip step (only the jump is dropped)
     std::map<quint16, std::unique_ptr<sACNSyncMaster>> m_syncMasters;
     QTimer m_timer;
     QElapsedTimer m_clock;

@@ -36,7 +36,11 @@ Il contatore di sequenza è uno per CID e universo, condiviso tra 0x00 e 0xDD: J
 spostano anche la sequenza dello 0xDD successivo.
 
 Pause e Terminate & Resume sostituiscono le sospensioni del riquadro Advanced PAP
-([pap-avanzato.md](pap-avanzato.md)): alla fine ripartono entrambi i flussi.
+([pap-avanzato.md](pap-avanzato.md)): alla fine ripartono entrambi i flussi. Vale anche il
+contrario: una sospensione (o una ripresa) chiesta mentre una pausa o un Terminate & Resume è in
+corso li sostituisce, e la fine del guasto non cambia più lo stato del flusso; un Terminate &
+Resume interrotto così non manda altri Stream_Terminated (da R2.8; prima la fine della pausa
+faceva ripartire un flusso appena sospeso).
 
 ## Azioni e chiavi degli scenari
 

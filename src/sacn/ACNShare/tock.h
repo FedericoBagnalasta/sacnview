@@ -111,6 +111,8 @@ public:
 
     tock::resolution_t GetInterval() const; //Returns the current timeout interval
 
+    tock::resolution_t Remaining() const; //Time left before the timer expires (0 if expired)
+
     void Reset(); //Resets the timer, using the current timeout interval
 
     //Returns true if the timer has expired

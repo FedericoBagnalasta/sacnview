@@ -74,6 +74,7 @@ namespace
             send(l);
         }
         void keepAlive() { send(m_last); }
+        void sendPap(const Levels & pap) { sendPacket(STARTCODE_PRIORITY, pap, 0); }
         void setPriority(quint8 priority) { m_priority = priority; }
 
         const QString name() const { return QString::fromLatin1(m_name); }
@@ -614,6 +615,36 @@ TEST_F(ReceiverMerge, TerminatedSourceLeavesAtOnce)
 
     b.terminate();
     EXPECT_EQ(10, level(1));
+    EXPECT_EQ(QStringLiteral("A"), winner(1));
+}
+
+// A source that sends Stream_Terminated and comes back with the same CID is a new source: in LTP it
+// is the latest change, even with the levels it had (it was revived as the same source before the
+// background check, 500 ms)
+TEST_F(ReceiverMerge, LtpTerminatedSourceReturnsAsNew)
+{
+    Preferences::Instance().SetRxMergeMode(Preferences::RxMergeMode::LTP);
+    TestSource a(listener(), "A", 100), b(listener(), "B", 100);
+    a.send(flat(10));
+    b.send(flat(50));
+    EXPECT_EQ(50, level(1)) << "B is the latest change";
+
+    a.terminate();
+    a.terminate(); // the 2nd and 3rd Stream_Terminated do not revive it
+    EXPECT_FALSE(source(a)->src_valid);
+    EXPECT_EQ(50, level(1));
+
+    a.sendPap(flat(100)); // a 0xDD after the termination does not revive it
+    fullMerge();
+    EXPECT_FALSE(source(a)->src_valid) << "revived by a 0xDD packet";
+    EXPECT_EQ(50, level(1));
+
+    a.keepAlive(); // back with the same levels: waits for its 0xDD (1.5 s) as a new source
+    wait(1600);
+    a.keepAlive();
+    fullMerge();
+    EXPECT_TRUE(source(a)->src_valid);
+    EXPECT_EQ(10, level(1)) << "A came back: it is the latest change";
     EXPECT_EQ(QStringLiteral("A"), winner(1));
 }
 

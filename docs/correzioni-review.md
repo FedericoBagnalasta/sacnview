@@ -60,3 +60,60 @@ Lasciati com'erano: il controllo IPv4 ripetuto in cinque punti dell'interfaccia 
 (un aiuto comune toccherebbe codice fuori da questa modifica, e la finestra Transmit oggi accetta
 anche IPv6); un aiuto comune per i due test del sync master; il ripristino della preferenza del
 timeout nel `TearDown` di tutti i test.
+
+## Seconda code review (R2.8)
+
+Una seconda code review del branch (13 dicembre 2026) ha trovato quattro problemi, tutti nel
+motore di trasmissione e nel runner delle fasi precedenti:
+
+| Problema | Correzione | File |
+|---|---|---|
+| **Gruppo di sync frenato dall'universo più lento**: il gruppo aspettava ogni universo ancora dentro l'intervallo minimo, così un universo a Max FPS 1 portava a circa 1 Hz anche i cambi di un universo a 44 Hz dello stesso indirizzo di sync | Il gruppo aspetta ancora gli universi dentro l'intervallo minimo (i membri inviati insieme scadono a microsecondi di distanza), tranne quelli con un intervallo più lungo di un universo da inviare: un universo più lento si unisce al gruppo al primo invio dopo il suo intervallo | `src/sacn/sacnsender.cpp` (`TickLoop`) |
+| **Sospensione annullata da un guasto a tempo**: Suspend 0x00 (o 0xDD) durante una Pause o un Terminate & Resume veniva tolta alla fine del guasto, con la casella ancora spuntata | `setUniverseSuspended()` annulla il guasto a tempo in corso; se era un Terminate & Resume, toglie il flag Stream_Terminated e il conteggio, così il flusso ripreso non manda altre terminazioni | `src/sacn/sacnsender.cpp` |
+| **0xDD terminato in ritardo**: allo stop i 3 Stream_Terminated dello 0xDD seguivano il keep-alive (fino a 2 s); una sorgente riavviata nel frattempo con lo stesso CID (seconda esecuzione di uno scenario, passi stop e start ravvicinati) veniva terminata di nuovo | `DestroyUniverse()` manda i 3 pacchetti di seguito anche sullo 0xDD (`num_suppress_remaining`) | `src/sacn/sacnsender.cpp` |
+| **`syncSkip` rimasto dopo lo scenario**: un salto di sequenza non ancora usato restava in attesa e colpiva il primo sync inviato dopo da una finestra Transmit | Il runner registra a parte gli indirizzi dei `syncSkip` e alla fine cancella solo il salto in attesa (`clearSyncSkip()`), senza toccare gli altri guasti dell'indirizzo impostati a mano; anche `clearSyncFault()` cancella il salto | `src/scenario/scenariorunner.cpp`, `src/sacn/sacnsender.*` |
+
+Test nuovi in `tests/test_sender_packets.cpp`: `SyncGroupNotHeldBySlowerUniverse` (dieci cambi a
+60 ms su un universo a 44 Hz in gruppo con uno a 2 Hz: almeno nove inviati),
+`SuspendDuringTimedFaultStays` (sospensione durante una pausa e durante un Terminate & Resume),
+`ClearSyncFaultDropsPendingSkip` (sequenza del sync continua dopo un salto cancellato); in
+`StopPerAddressTerminatesBothStreams` i 3 Stream_Terminated dello 0xDD devono uscire entro 300 ms.
+
+La code review ripetuta dopo queste correzioni ha trovato altri sei problemi, corretti nello stesso
+commit:
+
+| Problema | Correzione | File |
+|---|---|---|
+| **Ripetizioni rimaste su un handle riusato**: `CreateUniverse()` non azzerava `num_suppress_remaining`, così un nuovo flusso sullo stesso handle poteva partire prima di avere i dati (per esempio uno 0xDD tutto a 0) o prima della sospensione | `CreateUniverse()` lo azzera; `DestroyUniverse()` lo imposta solo per un flusso esistente | `src/sacn/sacnsender.cpp` |
+| **Frequenze vicine nello stesso gruppo**: con la prima correzione un universo a 40 Hz e uno a 44 Hz si mancavano a vicenda e scendevano a circa 22 Hz | L'eccezione vale solo per un universo il cui intervallo finisce oltre un intero intervallo minimo dell'universo da inviare (`ttimer::Remaining()`): frequenze vicine si aspettano e restano alla loro frequenza | `src/sacn/sacnsender.cpp`, `src/sacn/ACNShare/tock.*` |
+| **`syncSkip` cancellava i guasti impostati a mano** | Vedi sopra: alla fine solo il salto | `src/scenario/scenariorunner.*` |
+| **Livelli a 0 dopo un riavvio della sorgente**: Apply CID (e i cambi di universo, Slot Count, password) riavviavano la sorgente con buffer nuovi a 0, mentre la finestra mostrava ancora i fader | `restartSending()` copia i livelli inviati nel nuovo flusso | `src/sacn/sacnsender.*` |
+| **Sync master riavviato**: la sequenza ripartiva da 1 con lo stesso CID, e un ricevitore scartava i primi pacchetti come vecchi | Il nuovo flusso continua la sequenza del precedente (`sACNSynchronizationTX::sequence()`), anche dopo un cambio di destinazione o di indirizzo | `src/sacn/sacnsyncmaster.*`, `src/sacn/sacnsynchronization.*` |
+| **Sorgente terminata e ripartita entro 500 ms**: il ricevitore di riferimento la riattivava come la stessa sorgente, senza contarla come nuova per LTP e sync | Con Stream_Terminated la sorgente è persa subito (come al timeout); il 2° e 3° Stream_Terminated non la riattivano. Applica le regole già decise (scelta S2 in [scelte-implementative.md](scelte-implementative.md)) | `src/sacn/sacnlistener.*` |
+
+Test nuovi: `SyncGroupCloseRatesKeepTheirRate`, `RestartKeepsLevels`,
+`SyncMasterRestartKeepsSequence` (`tests/test_sender_packets.cpp`),
+`ReceiverMerge.LtpTerminatedSourceReturnsAsNew` (`tests/test_receiver_merge.cpp`),
+`ScenarioRun.SyncSkipOnlyKeepsManualFaults` (`tests/test_scenario.cpp`).
+
+Una terza code review ha trovato quattro problemi del riavvio della sorgente, corretti anch'essi:
+
+| Problema | Correzione | File |
+|---|---|---|
+| **Un pacchetto a 0 al riavvio**: i livelli venivano riscritti dopo che il nuovo flusso era già segnato da inviare | `startSending()` scrive i livelli salvati nel nuovo buffer prima del primo pacchetto | `src/sacn/sacnsender.*` |
+| **Cambio di Slot Count o password: sorgente persa per 1,5 s** nel ricevitore di riferimento, per gli Stream_Terminated del vecchio flusso con lo stesso CID e universo | Con CID e universo invariati il vecchio flusso viene rimosso senza Stream_Terminated | `src/sacn/sacnsender.cpp` |
+| **Stop e start ravvicinati con lo stesso CID**: le terminazioni ancora in corso del vecchio flusso terminavano quello nuovo | `CreateUniverse()` rimuove un flusso della stessa sorgente, universo e start code che sta ancora terminando | `src/sacn/sacnsender.cpp` |
+| **Apply CID toglieva le sospensioni** (Suspend 0x00 e 0xDD) con le caselle ancora spuntate | Il riavvio mantiene le sospensioni | `src/sacn/sacnsender.cpp` |
+
+Test: `RestartKeepsLevels` (ogni pacchetto del nuovo flusso ha i livelli, nessuno Stream_Terminated
+al cambio di Slot Count, sospensione mantenuta) e `QuickRestartNotTerminatedByOldStream`.
+
+La quarta code review ha trovato due problemi, corretti anch'essi:
+
+| Problema | Correzione | File |
+|---|---|---|
+| **Sorgente terminata riattivata da uno 0xDD**: dopo lo Stream_Terminated dello 0x00 uno 0xDD ancora in arrivo (stop, Terminate & Resume, sorgenti di terzi che continuano lo 0xDD) la riportava nel merge con i livelli vecchi | Una sorgente persa per Stream_Terminated torna solo con un pacchetto 0x00 (`sACNSource::terminated`) | `src/sacn/sacnlistener.cpp`, `src/sacn/streamingacn.h` |
+| **Apply CID accettava CID troncati o sbagliati**: `CID::StringToCID()` salta i caratteri non esadecimali e riempie di 0 quelli mancanti, così un CID incollato a metà diventava un CID diverso senza avvisi | Il testo deve essere un UUID completo (`QUuid`, come nel formato degli scenari) | `src/ui/transmitwindow.cpp` |
+
+Test: `ReceiverMerge.LtpTerminatedSourceReturnsAsNew` controlla anche che uno 0xDD dopo la
+terminazione non riattivi la sorgente.

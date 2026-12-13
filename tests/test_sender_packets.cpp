@@ -30,6 +30,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <vector>
 
 #include "preferences.h"
@@ -707,6 +708,14 @@ TEST_F(SenderPackets, StopPerAddressTerminatesBothStreams)
     ASSERT_FALSE(dd.empty());
     EXPECT_TRUE(dmx.back().terminated()) << "0x00 packets after Stream_Terminated";
     EXPECT_TRUE(dd.back().terminated()) << "0xDD packets after Stream_Terminated";
+
+    // The three 0xDD terminations go out together, not at the 1 Hz keep-alive: a source restarted
+    // within 2 s (same CID, e.g. the next run of a scenario) would be terminated again
+    std::vector<qint64> ddTerminated;
+    for (const auto & p : dd)
+        if (p.terminated()) ddTerminated.push_back(p.t);
+    ASSERT_EQ(3u, ddTerminated.size());
+    EXPECT_LE(ddTerminated.back() - ddTerminated.front(), 300) << "0xDD Stream_Terminated packets spread over time";
 }
 
 // Stop during the handover, then a new source: the handover timer must not touch it
@@ -1582,5 +1591,195 @@ TEST_F(SenderPackets, SyncMasterRateNotRoundedToMilliseconds)
     const double rate = static_cast<double>(syncs.size()) / seconds;
     EXPECT_GE(rate, 355.0); // a 3 ms timer gave 333 Hz
     EXPECT_LE(rate, 430.0);
+    expectContinuousSequence(syncs);
+}
+
+// A universe with a lower maximum rate does not hold back the faster universes of its sync group
+// (the group waited for every universe still inside its minimum interval)
+TEST_F(SenderPackets, SyncGroupNotHeldBySlowerUniverse)
+{
+    constexpr quint16 kSync = 1530;
+    auto & fast = makeSource(3911, kSync);
+    auto & slow = makeSource(3912, kSync);
+    slow.setSendFrequency(E131_DATA_KEEP_ALIVE_FREQUENCY, 2); // at most one packet every 500 ms
+    fast.startSending();
+    slow.startSending();
+    m_capture->pump(1200);
+
+    // Ten changes 60 ms apart: at 44 Hz every one goes out, at 2 Hz most are lost
+    for (int i = 1; i <= 10; ++i)
+    {
+        fast.setLevel(quint16(0), quint8(i));
+        m_capture->pump(60);
+    }
+    m_capture->pump(200);
+
+    std::set<quint8> seen;
+    for (const auto & p : dataOf(fast, STARTCODE_DMX))
+        if (!p.payload.isEmpty()) seen.insert(static_cast<quint8>(p.payload[0]));
+    int sent = 0;
+    for (int i = 1; i <= 10; ++i) sent += seen.count(static_cast<quint8>(i)) ? 1 : 0;
+    EXPECT_GE(sent, 9) << "level changes of the faster universe sent";
+    EXPECT_FALSE(syncsOf(kSync).empty());
+}
+
+// An explicit suspension during a timed fault stays: the end of the fault does not resume the stream
+TEST_F(SenderPackets, SuspendDuringTimedFaultStays)
+{
+    auto & s = makeSource(3913);
+    s.startSending();
+    m_capture->pump(300);
+
+    // Pause of 400 ms, then Suspend 0x00 during it: still silent after the end of the pause
+    s.pause(400);
+    m_capture->pump(100);
+    s.setDmxSuspended(true);
+    const qint64 tSuspend = m_capture->now();
+    m_capture->pump(900);
+    EXPECT_TRUE(between(dataOf(s, STARTCODE_DMX), tSuspend + kSettleMs, m_capture->now()).empty())
+        << "0x00 resumed by the end of the pause";
+
+    // Explicit resume: data again
+    s.setDmxSuspended(false);
+    qint64 tResume = m_capture->now();
+    m_capture->pump(300);
+    EXPECT_FALSE(between(dataOf(s, STARTCODE_DMX), tResume, m_capture->now()).empty()) << "0x00 not resumed";
+
+    // Terminate & Resume, then Suspend 0x00 at once: the termination is cancelled, the stream
+    // stays suspended and, resumed, goes on without Stream_Terminated
+    s.terminateAndResume(300);
+    s.setDmxSuspended(true);
+    m_capture->pump(800);
+    s.setDmxSuspended(false);
+    tResume = m_capture->now();
+    m_capture->pump(1500);
+    const auto after = between(dataOf(s, STARTCODE_DMX), tResume + kSettleMs, m_capture->now());
+    ASSERT_FALSE(after.empty()) << "0x00 not resumed after the cancelled Terminate & Resume";
+    for (const auto & p : after) EXPECT_FALSE(p.terminated()) << "Stream_Terminated at t=" << p.t << " ms";
+    EXPECT_TRUE(s.isSending());
+}
+
+// Clearing the faults of a sync address drops a sequence jump that no sync packet used yet
+TEST_F(SenderPackets, ClearSyncFaultDropsPendingSkip)
+{
+    constexpr quint16 kSync = 1531;
+    auto & s = makeSource(3914, kSync);
+    s.startSending();
+    m_capture->pump(600); // the sync stream exists: a jump would show between two packets
+
+    CStreamServer::getInstance()->skipSyncSequence(kSync, 5);
+    CStreamServer::getInstance()->clearSyncFault(kSync);
+    s.setLevel(quint16(0), quint8(1)); // data, hence sync packets, at once
+    m_capture->pump(1000);
+
+    const auto syncs = syncsOf(kSync);
+    ASSERT_GE(syncs.size(), 2u);
+    expectContinuousSequence(syncs);
+}
+
+// Universes of a sync group with close maximum rates (44 and 40 Hz) wait for each other and keep
+// their rate (excusing the slower one made both miss each other: about 22 Hz)
+TEST_F(SenderPackets, SyncGroupCloseRatesKeepTheirRate)
+{
+    constexpr quint16 kSync = 1532;
+    auto & a = makeSource(3915, kSync);
+    auto & b = makeSource(3916, kSync);
+    b.setSendFrequency(E131_DATA_KEEP_ALIVE_FREQUENCY, 40);
+    a.startSending();
+    b.startSending();
+    m_capture->pump(300);
+
+    // Both change every 10 ms for 1 s: each sends at its maximum rate, about 40 Hz together
+    const qint64 from = m_capture->now();
+    for (int i = 0; i < 100; ++i)
+    {
+        a.setLevel(quint16(0), quint8(i));
+        b.setLevel(quint16(0), quint8(i));
+        m_capture->pump(10);
+    }
+    const auto bData = between(dataOf(b, STARTCODE_DMX), from, m_capture->now());
+    EXPECT_GE(bData.size(), 30u) << "packets of the 40 Hz universe in 1 s";
+}
+
+// A source restarted by a change keeps its levels (from the first packet) and its suspensions; with
+// the same CID and universe (Slot Count) it sends no Stream_Terminated
+TEST_F(SenderPackets, RestartKeepsLevels)
+{
+    auto & s = makeSource(3917);
+    s.startSending();
+    s.setLevel(quint16(0), quint8(200));
+    s.setLevel(quint16(9), quint8(77));
+    m_capture->pump(200);
+    const auto dmxOf = [&](const QByteArray & cid) {
+        return m_capture->select([&](const Packet & p) { return p.isDmx() && p.cid == cid; });
+    };
+
+    // New CID: every packet of the new stream has the levels
+    s.setCID(CID::CreateCid());
+    const QByteArray cid = rawCid(s);
+    m_capture->pump(300);
+    auto dmx = dmxOf(cid);
+    ASSERT_FALSE(dmx.empty()) << "no data with the new CID";
+    for (const auto & p : dmx) EXPECT_EQ(200, static_cast<quint8>(p.payload[0])) << "packet without the levels at t=" << p.t << " ms";
+    EXPECT_EQ(77, static_cast<quint8>(dmx.back().payload[9]));
+
+    // New Slot Count: same stream, no Stream_Terminated
+    s.setSlotCount(256);
+    m_capture->pump(300);
+    dmx = dmxOf(cid);
+    for (const auto & p : dmx) EXPECT_FALSE(p.terminated()) << "Stream_Terminated at t=" << p.t << " ms";
+    ASSERT_FALSE(dmx.empty());
+    EXPECT_EQ(256, dmx.back().payload.size());
+    EXPECT_EQ(200, static_cast<quint8>(dmx.back().payload[0]));
+
+    // Suspend 0x00 goes on across a restart
+    s.setDmxSuspended(true);
+    s.setCID(CID::CreateCid());
+    const QByteArray cid2 = rawCid(s);
+    m_capture->pump(300);
+    EXPECT_TRUE(dmxOf(cid2).empty()) << "0x00 sent while suspended";
+    EXPECT_TRUE(s.isDmxSuspended());
+}
+
+// Stop and start at once with the same CID: the old streams do not terminate the new ones
+TEST_F(SenderPackets, QuickRestartNotTerminatedByOldStream)
+{
+    auto & s = makeSource(3918);
+    auto pap = papPattern(150, 100);
+    s.setPerChannelPriorities(pap.data());
+    s.setPriorityMode(PriorityMode::PER_ADDRESS);
+    s.startSending();
+    m_capture->pump(500);
+
+    s.stopSending();
+    s.startSending();
+    const qint64 tStart = m_capture->now();
+    m_capture->pump(2500); // past the 0xDD keep-alive
+
+    for (const auto & p : between(dataOf(s), tStart + kSettleMs, m_capture->now()))
+        EXPECT_FALSE(p.terminated()) << "Stream_Terminated after the restart, start code " << int(p.startCode) << " at t=" << p.t << " ms";
+    EXPECT_FALSE(between(dataOf(s, STARTCODE_DMX), tStart + kSettleMs, m_capture->now()).empty());
+}
+
+// A sync master stopped and started again goes on with its sequence: restarting from 1, a receiver
+// that saw the same CID would drop the packets as old ones
+TEST_F(SenderPackets, SyncMasterRestartKeepsSequence)
+{
+    constexpr quint16 kSync = 1533;
+    sACNSyncMaster master;
+    master.setAddress(kSync);
+    master.setDestination(kLoopback1);
+    master.setRateHz(30);
+    master.start();
+    m_capture->pump(400);
+    master.stop();
+    m_capture->pump(100);
+    master.start();
+    m_capture->pump(400);
+    master.stop();
+    m_capture->pump(50);
+
+    const auto syncs = syncsOf(kSync);
+    ASSERT_GE(syncs.size(), 10u);
     expectContinuousSequence(syncs);
 }

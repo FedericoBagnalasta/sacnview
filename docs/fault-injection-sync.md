@@ -60,7 +60,10 @@ che riceve il sync da un dispositivo diverso dalla sorgente dei dati, o un sync 
 | `syncMaster` | `address`, `rate` (Hz; 0 = stop), `unicast` (facoltativa) | Avvia, modifica o ferma un sync master dello scenario (uno per indirizzo) |
 
 Queste azioni non hanno `source`. Alla fine di ogni esecuzione il runner toglie i guasti degli
-indirizzi che ha impostato e ferma i suoi sync master.
+indirizzi che ha impostato e cancella un `syncSkip` che nessun sync ha ancora usato, senza toccare
+gli altri guasti dell'indirizzo impostati a mano (da R2.8), e
+ferma i suoi sync master. Anche il pulsante della finestra Sync Faults che toglie i guasti di un
+indirizzo cancella un salto di sequenza in attesa.
 
 Esempio (criterio di accettazione di R3, test `ScenarioRun.SyncSuspendedForceSyncZeroAndOne`):
 due sorgenti con sync 1510 (Force_Sync 0) e 1511 (Force_Sync 1), sync applicato in ricezione.

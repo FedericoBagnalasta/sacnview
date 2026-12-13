@@ -85,6 +85,12 @@ void sACNSynchronizationTX::skipSequence(quint8 count)
     m_sequence = static_cast<quint8>(m_sequence + count);
 }
 
+quint8 sACNSynchronizationTX::sequence()
+{
+    QMutexLocker locker(&m_mutex);
+    return m_sequence;
+}
+
 sACNSynchronizationRX * sACNSynchronizationRX::m_instance = NULL;
 
 void sACNSynchronizationRX::start()

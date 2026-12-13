@@ -57,11 +57,13 @@ private:
 
     void send();
     void recreate();
+    void newStream();
 
     QTimer m_timer;
     QElapsedTimer m_clock; // started with the master
     qint64 m_nextNs = 0; // when the next packet is due, on m_clock
     std::unique_ptr<sACNSynchronizationTX> m_tx;
+    quint8 m_lastSequence = 0; // of the last stream, which the next one goes on from
     quint16 m_address = 1;
     double m_rateHz = 30;
     QHostAddress m_destination;

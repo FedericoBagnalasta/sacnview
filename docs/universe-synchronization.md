@@ -37,10 +37,13 @@ A ogni ciclo:
    (dati cambiati, ripetizioni E1.31 6.6.2 o keep-alive).
 2. **Invio dati**: oltre agli universi normalmente in scadenza, vengono inviati anche gli altri
    universi dello stesso gruppo di sync. Così un singolo pacchetto di sync applica un frame
-   coerente su tutto il gruppo. Il gruppo **aspetta** finché uno qualsiasi dei suoi universi è
-   ancora dentro il proprio intervallo minimo (E1.31 6.6.1): l'attesa dura al massimo un
-   intervallo minimo (circa 23 ms a 44 Hz, in pratica microsecondi) e il limite di frequenza di
-   ogni universo resta rispettato.
+   coerente su tutto il gruppo. Il gruppo **aspetta** un universo ancora dentro il proprio
+   intervallo minimo (E1.31 6.6.1), tranne quando gli manca più di un intero intervallo minimo di un
+   universo da inviare (`ttimer::Remaining()`): l'attesa dura al massimo un intervallo minimo (circa 23 ms a 44 Hz, in pratica
+   microsecondi) e il limite di frequenza di ogni universo resta rispettato. Un universo con
+   frequenza massima più bassa non frena gli altri (fino a R2.8 un universo a 1 Hz portava a 1 Hz
+   tutto il gruppo): si unisce al gruppo al primo invio dopo il suo intervallo. Universi a
+   frequenze vicine (per esempio 40 e 44 Hz) invece si aspettano e restano alla loro frequenza.
 3. **Passo 2**: solo dopo tutti i dati del ciclo viene inviato **un solo pacchetto di sync per
    ogni indirizzo di sync** (e per ogni destinazione, vedi sotto) che ha trasmesso, qualunque sia
    il numero di sorgenti sincronizzate su quell'indirizzo.

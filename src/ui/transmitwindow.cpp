@@ -38,6 +38,7 @@
 #include <QMessageBox>
 #include <QSet>
 #include <QToolButton>
+#include <QUuid>
 
 const char * FADERLABELFORMAT = "<b>%1</b><br>%2";
 const char * FADERADDRESSPROP = "ADDRESS";
@@ -452,7 +453,10 @@ void transmitwindow::setupSourceFaults()
         m_sender->injectSequenceFault(cbSequence->currentIndex() + 1, sbSequence->value());
     });
     connect(btnCid, &QPushButton::clicked, this, [this, leCid]() {
-        const CID cid = CID::StringToCID(leCid->text().trimmed().toLatin1().constData());
+        // A full UUID only: StringToCID() skips the characters that are not hex digits and fills
+        // the missing ones with 0, so a truncated CID would become a different one
+        const QUuid uuid(leCid->text().trimmed());
+        const CID cid = uuid.isNull() ? CID() : CID::StringToCID(uuid.toString(QUuid::WithoutBraces).toLatin1().constData());
         if (cid.isNull())
         {
             QMessageBox::warning(this, tr("CID"), tr("Not a valid CID"));

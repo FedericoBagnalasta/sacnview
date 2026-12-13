@@ -179,16 +179,7 @@ void sACNListener::checkSourceExpiration()
         {
             if ((*it)->active.Expired() && (*it)->priority_wait.Expired())
             {
-                (*it)->src_valid = false;
-                (*it)->src_stable = false;
-                // Data loss also ends sync mode; a source that comes back counts as new for LTP
-                leaveSyncMode(*it);
-                (*it)->sync_state = sACNSource::SyncState::NotSynchronized;
-                (*it)->ltp_new = true;
-                CID::CIDIntoString((*it)->src_cid, cidstr);
-                emit sourceLost(*it);
-                m_mergeAll = true;
-                qDebug() << "Lost source " << cidstr;
+                sourceLostNow(*it);
             }
             else if ((*it)->doing_per_channel && (*it)->priority_wait.Expired())
             {
@@ -200,6 +191,21 @@ void sACNListener::checkSourceExpiration()
             }
         }
     }
+}
+
+void sACNListener::sourceLostNow(sACNSource * ps)
+{
+    ps->src_valid = false;
+    ps->src_stable = false;
+    // Data loss also ends sync mode; a source that comes back counts as new for LTP
+    leaveSyncMode(ps);
+    ps->sync_state = sACNSource::SyncState::NotSynchronized;
+    ps->ltp_new = true;
+    char cidstr[CID::CIDSTRINGBYTES];
+    CID::CIDIntoString(ps->src_cid, cidstr);
+    emit sourceLost(ps);
+    m_mergeAll = true;
+    qDebug() << "Lost source " << cidstr;
 }
 
 void sACNListener::readPendingDatagrams()
@@ -409,6 +415,13 @@ void sACNListener::processDatagram(
             ps->pathway_secure.digestOk = false;
         }
 
+        // The 2nd and 3rd Stream_Terminated packets of a source already lost do not revive it, nor
+        // does a 0xDD packet after its 0x00 Stream_Terminated (it would bring back the old levels)
+        if (!ps->src_valid
+            && ((options & STREAM_TERMINATED_OPTION) == STREAM_TERMINATED_OPTION
+                || (ps->terminated && start_code != STARTCODE_DMX)))
+            return;
+
         if (!ps->src_valid)
         {
             // This is a source which is coming back online, so we need to repeat the steps
@@ -421,6 +434,7 @@ void sACNListener::processDatagram(
             newsourcenotify = false;
             ps->priority_wait.SetInterval(std::chrono::milliseconds(WAIT_PRIORITY));
             ps->ltp_new = true;
+            ps->terminated = false;
         }
 
         if ((options & STREAM_TERMINATED_OPTION) == STREAM_TERMINATED_OPTION)
@@ -448,10 +462,12 @@ void sACNListener::processDatagram(
                 ps->priority_wait.SetInterval(
                     std::chrono::milliseconds(m_ssHLL)); //We factor in the hold last look time here, rather than 0
 
-            // Without hold last look the source leaves the merge now, not at the next background merge
+            // Without hold last look the source is lost now, not at the next background check: it
+            // leaves the merge and, if it starts again (same CID), it is a new source for LTP and sync
             if (m_ssHLL == 0)
             {
-                m_mergeAll = true;
+                ps->terminated = (start_code == STARTCODE_DMX);
+                sourceLostNow(ps);
                 performMerge();
             }
 

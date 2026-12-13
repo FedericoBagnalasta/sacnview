@@ -184,6 +184,9 @@ public:
     // (higher = more recent). A new or resumed source counts as a change on every address.
     std::array<quint64, DMX_SLOT_MAX> ltp_stamp = {};
     bool ltp_new = true;
+    // Lost by Stream_Terminated: only a 0x00 packet brings it back (a 0xDD would bring back the
+    // levels it had)
+    bool terminated = false;
     QString name;
     QHostAddress ip;
     FpsCounter fpscounter;

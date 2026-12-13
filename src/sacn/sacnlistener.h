@@ -221,6 +221,7 @@ private:
     QHash<quint16, QElapsedTimer> m_lastSync; // per synchronization address: last packet received
     bool syncLost(quint16 syncAddress) const;
     void leaveSyncMode(sACNSource * ps); // discards the held levels
+    void sourceLostNow(sACNSource * ps); // network data loss: out of the merge, new source if it returns
     void updateSyncState(sACNSource * ps); // emits sourceChanged when the state changes
 
     // LTP merge: arrival order of the level packets

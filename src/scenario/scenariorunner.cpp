@@ -299,6 +299,7 @@ void ScenarioRunner::execute(const ScenarioStep & step, int index)
                 break;
             case ScenarioStep::Type::SyncSkip:
                 CStreamServer::getInstance()->skipSyncSequence(step.syncAddress, static_cast<quint8>(step.value));
+                m_syncSkipAddresses.insert(step.syncAddress); // a jump not used yet is dropped at the end
                 break;
             case ScenarioStep::Type::SyncMaster:
             {
@@ -442,6 +443,9 @@ void ScenarioRunner::resetSyncInjection()
 {
     for (const quint16 address : m_syncFaultAddresses) CStreamServer::getInstance()->clearSyncFault(address);
     m_syncFaultAddresses.clear();
+    // Only the jump: the other faults of the address may have been set by hand (Sync Faults window)
+    for (const quint16 address : m_syncSkipAddresses) CStreamServer::getInstance()->clearSyncSkip(address);
+    m_syncSkipAddresses.clear();
     m_syncMasters.clear();
 }
 
