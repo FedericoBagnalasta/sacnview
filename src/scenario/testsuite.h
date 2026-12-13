@@ -39,6 +39,16 @@ namespace TestSuite
     // ("file: message"). A scenario without category gets defaultCategory.
     std::vector<SuiteTest> load(const QString & directory, const QString & defaultCategory, QStringList & errors);
 
+    // Folder of the scenarios in Documents (sACNView/Scenarios), created if missing, with a copy of
+    // the built-in library in its "Library" subfolder (files missing there are copied again).
+    // Empty if it cannot be created.
+    QString scenariosFolder();
+    QString libraryFolder();
+
+    // Folder where the scenario file dialogs open: the last one used, else the library copy
+    QString lastFolder();
+    void setLastFolder(const QString & fileOrFolder);
+
     // Requirements of the test the device does not have (empty: the test can run)
     QStringList missing(const Scenario & scenario, const QStringList & deviceFunctions);
 

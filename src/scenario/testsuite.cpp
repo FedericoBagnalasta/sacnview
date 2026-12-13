@@ -14,7 +14,10 @@
 #include "testsuite.h"
 
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
+#include <QSettings>
+#include <QStandardPaths>
 
 namespace TestSuite
 {
@@ -38,6 +41,45 @@ namespace TestSuite
             tests.push_back(test);
         }
         return tests;
+    }
+
+    QString scenariosFolder()
+    {
+        const QString documents = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+        if (documents.isEmpty()) return QString();
+        const QString path = QDir(documents).filePath(QStringLiteral("sACNView/Scenarios"));
+        return QDir().mkpath(path) ? path : QString();
+    }
+
+    QString libraryFolder()
+    {
+        const QString scenarios = scenariosFolder();
+        if (scenarios.isEmpty()) return QString();
+        const QDir library(QDir(scenarios).filePath(QStringLiteral("Library")));
+        if (!library.exists() && !QDir().mkpath(library.path())) return scenarios;
+        const QDir builtIn(kBuiltIn);
+        for (const QString & name : builtIn.entryList({QStringLiteral("*.json")}, QDir::Files, QDir::Name))
+        {
+            const QString target = library.filePath(name);
+            if (QFile::exists(target)) continue;
+            // A copy of a resource is read-only: made writable, so the user can change it
+            if (QFile::copy(builtIn.filePath(name), target))
+                QFile::setPermissions(target, QFile::permissions(target) | QFileDevice::WriteOwner | QFileDevice::WriteUser);
+        }
+        return library.path();
+    }
+
+    QString lastFolder()
+    {
+        const QString last = QSettings().value(QStringLiteral("Scenario/folder")).toString();
+        if (!last.isEmpty() && QDir(last).exists()) return last;
+        return libraryFolder();
+    }
+
+    void setLastFolder(const QString & fileOrFolder)
+    {
+        const QFileInfo info(fileOrFolder);
+        QSettings().setValue(QStringLiteral("Scenario/folder"), info.isDir() ? info.absoluteFilePath() : info.absolutePath());
     }
 
     QStringList missing(const Scenario & scenario, const QStringList & deviceFunctions)

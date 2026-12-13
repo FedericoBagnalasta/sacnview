@@ -30,7 +30,14 @@
 
 #include "delegates/resettablecounterdelegate.h"
 
+#include <QApplication>
+#include <QCheckBox>
+#include <QComboBox>
 #include <QFileDialog>
+#include <QGridLayout>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QSignalBlocker>
 #include <QMessageBox>
 #include <QScrollBar>
 #include <QStandardPaths>
@@ -87,8 +94,53 @@ UniverseView::UniverseView(int universe, QWidget * parent)
     // Allow the user to temporarily rearrange the columns
     ui->tableView->horizontalHeader()->setSectionsMovable(true);
 
+    setupMergeControls();
+
     // Not running
     updateButtons(false);
+}
+
+// Merge mode of the reference receiver (docs/ricevitore-di-riferimento.md), here so the merge result
+// can be compared live with the device: the same settings as in the Preferences (Receive)
+void UniverseView::setupMergeControls()
+{
+    auto * row = new QHBoxLayout();
+    row->addWidget(new QLabel(tr("Merge"), this));
+    m_cbMergeMode = new QComboBox(this);
+    m_cbMergeMode->addItem(tr("HTP"), static_cast<int>(Preferences::RxMergeMode::HTP));
+    m_cbMergeMode->addItem(tr("LTP"), static_cast<int>(Preferences::RxMergeMode::LTP));
+    m_cbMergeMode->setToolTip(tr("Merge between the sources at the highest priority: highest level (HTP) or latest change (LTP).\n"
+                                 "One setting for every universe, as in the Preferences."));
+    row->addWidget(m_cbMergeMode, 1);
+    m_cbApplySync = new QCheckBox(tr("Apply sync"), this);
+    m_cbApplySync->setToolTip(tr("Hold the levels of synchronized sources until their sync packet (E1.31 Universe Synchronization).\n"
+                                 "One setting for every universe, as in the Preferences."));
+    row->addWidget(m_cbApplySync);
+    ui->gridLayout->addLayout(row, ui->gridLayout->rowCount(), 0, 1, 3);
+
+    connect(m_cbMergeMode, qOverload<int>(&QComboBox::currentIndexChanged), this, [this]() {
+        Preferences::Instance().SetRxMergeMode(static_cast<Preferences::RxMergeMode>(m_cbMergeMode->currentData().toInt()));
+        refreshMergeControls(); // the listener re-merges all at its next packet
+    });
+    connect(m_cbApplySync, &QCheckBox::toggled, this, [](bool apply) {
+        Preferences::Instance().SetRxApplySync(apply);
+        refreshMergeControls();
+    });
+    showMergeSettings();
+}
+
+void UniverseView::showMergeSettings()
+{
+    const QSignalBlocker blockMode(m_cbMergeMode);
+    const QSignalBlocker blockSync(m_cbApplySync);
+    m_cbMergeMode->setCurrentIndex(m_cbMergeMode->findData(static_cast<int>(Preferences::Instance().GetRxMergeMode())));
+    m_cbApplySync->setChecked(Preferences::Instance().GetRxApplySync());
+}
+
+void UniverseView::refreshMergeControls()
+{
+    for (QWidget * w : QApplication::allWidgets())
+        if (auto * view = qobject_cast<UniverseView *>(w)) view->showMergeSettings();
 }
 
 UniverseView::~UniverseView()
@@ -234,6 +286,7 @@ void UniverseView::showEvent(QShowEvent * event)
 {
     QWidget::showEvent(event);
 
+    showMergeSettings();
     resizeColumns();
 }
 

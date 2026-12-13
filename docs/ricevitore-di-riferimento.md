@@ -18,6 +18,11 @@ prova (DUT).
   pacchetti vengono scartati all'ingresso.
 
 **Universe View**
+- **Merge** (HTP / LTP) e **Apply sync** (dal 13 dicembre 2026): le stesse due impostazioni
+  delle Preferenze, direttamente nella pagina, per confrontare dal vivo il risultato del merge con
+  l'uscita del dispositivo. Sono globali: cambiarle in una Universe View le cambia per tutti gli
+  universi e nelle altre Universe View aperte; il merge si ricalcola al pacchetto successivo. Uno
+  scenario o un test del ricevitore in corso le cambia per la sua durata e poi le ripristina.
 - Colonna **Sync** delle sorgenti: indirizzo di sync, `Force` se il bit Force_Synchronization è
   a 1 e, con il sync applicato in ricezione, lo stato della sorgente: `not synced`, `synced`,
   `holding, sync lost`.

@@ -16,6 +16,7 @@
 #include "ui_scenariowindow.h"
 
 #include "sacnsender.h"
+#include "testsuite.h"
 #include "transmitwindow.h"
 
 #include <QDateTime>
@@ -103,9 +104,11 @@ void ScenarioWindow::on_btnLoad_clicked()
     const QString fileName = QFileDialog::getOpenFileName(
         this,
         tr("Load Scenario"),
-        m_fileName.isEmpty() ? QString() : QFileInfo(m_fileName).absolutePath(),
+        m_fileName.isEmpty() ? TestSuite::lastFolder() : QFileInfo(m_fileName).absolutePath(),
         tr("Scenario (*.json);;All files (*)"));
-    if (!fileName.isEmpty()) loadFile(fileName);
+    if (fileName.isEmpty()) return;
+    TestSuite::setLastFolder(fileName);
+    loadFile(fileName);
 }
 
 
@@ -152,7 +155,7 @@ void ScenarioWindow::on_btnFromTransmit_clicked()
     const QString fileName = QFileDialog::getSaveFileName(
         this,
         tr("Save Transmit windows as Scenario"),
-        m_fileName.isEmpty() ? QStringLiteral("transmit-windows.json") : QFileInfo(m_fileName).absoluteDir().filePath(QStringLiteral("transmit-windows.json")),
+        QDir(m_fileName.isEmpty() ? TestSuite::scenariosFolder() : QFileInfo(m_fileName).absolutePath()).filePath(QStringLiteral("transmit-windows.json")),
         tr("Scenario (*.json);;All files (*)"));
     if (fileName.isEmpty()) return;
 

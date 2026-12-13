@@ -20,6 +20,7 @@
 #include "src/sacn/sacnlistener.h"
 #include "streamingacn.h"
 #include "ui_preferencesdialog.h"
+#include "universeview.h"
 
 #include <QListWidget>
 #include <QMessageBox>
@@ -201,6 +202,7 @@ void PreferencesDialog::on_buttonBox_accepted()
         ui->cbRxMergeMode->currentIndex() == static_cast<int>(Preferences::RxMergeMode::LTP) ? Preferences::RxMergeMode::LTP
                                                                                           : Preferences::RxMergeMode::HTP);
     p.SetRxApplySync(ui->cbRxApplySync->isChecked());
+    UniverseView::refreshMergeControls();
     p.SetAdvancedTestMode(ui->cbAdvancedTestMode->isChecked());
 
     // Enable ETC DD?

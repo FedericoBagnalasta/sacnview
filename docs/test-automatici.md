@@ -103,7 +103,8 @@ riferimento accetta i livelli di una sorgente partita con il solo 0xDD solo dopo
 arrivare dopo il cambio di B, 100 ms più tardi (indirizzi 92, 94, 96 vinti da A). Ora le tre fasi
 dei cambi distano 300-400 ms; nelle due matrici anche 0xDD a 10 Hz e controlli più tardi. In R2.8
 è fallito ancora una volta (indirizzo 96): le fasi della matrice LTP ora distano 1 s (1800, 2800 e
-3800 ms, controlli a 4300 ms).
+3800 ms, controlli a 4300 ms). Il 13 dicembre è fallito anche il test 40 (matrice HTP, controllo
+partito 170 ms in ritardo): ora i suoi controlli sono 1,5 s dopo i cambi (3300 ms).
 
 Nelle prime esecuzioni del test del ricevitore (R2.5) fallivano i test dei segnaposto `{uN}`:
 l'espressione regolare aveva perso le barre rovesciate scrivendo il file dalla shell (ora è una

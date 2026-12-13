@@ -942,6 +942,12 @@ TEST(TestSuiteLibrary, FilesAreValid)
     EXPECT_TRUE(errors.isEmpty()) << errors.join(QLatin1Char('\n')).toStdString();
     EXPECT_EQ(41u, tests.size());
 
+    // The same files in the built-in library of the app (":/testsuite", res/testsuite.qrc)
+    QStringList builtInErrors;
+    const auto builtIn = TestSuite::load(TestSuite::kBuiltIn, QStringLiteral("Other"), builtInErrors);
+    EXPECT_TRUE(builtInErrors.isEmpty()) << builtInErrors.join(QLatin1Char('\n')).toStdString();
+    EXPECT_EQ(tests.size(), builtIn.size()) << "tests in the built-in library";
+
     QFile qrc(QStringLiteral(TESTSUITE_DIR "/../testsuite.qrc"));
     ASSERT_TRUE(qrc.open(QIODevice::ReadOnly));
     const QString resources = QString::fromUtf8(qrc.readAll());

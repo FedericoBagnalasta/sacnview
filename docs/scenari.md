@@ -9,7 +9,11 @@ risultati attesi, verificati sul ricevitore di riferimento di sACNView (R1,
 - **Finestra Scenario** (pulsante "Scenario" nella barra a sinistra):
   - **From Transmit...** salva come scenario la configurazione delle finestre Transmit aperte e lo
     carica ([scenario-da-transmit.md](scenario-da-transmit.md));
-  - **Load...** e **Reload** caricano un file `.json`; gli errori indicano il passo e la chiave;
+  - **Load...** e **Reload** caricano un file `.json`; gli errori indicano il passo e la chiave.
+    **Load...** parte dall'ultima cartella usata; la prima volta da
+    `Documenti\sACNView\Scenarios\Library`, la copia dei test della libreria integrata (vedi
+    [test-ricevitore.md](test-ricevitore.md)). **From Transmit...** propone di salvare in
+    `Documenti\sACNView\Scenarios`;
   - **Runs**: quante esecuzioni consecutive;
   - **Reference receiver merge**: la modalità dello scenario, oppure HTP o LTP al suo posto (per
     esempio, per vedere che uno scenario LTP fallisce in HTP);

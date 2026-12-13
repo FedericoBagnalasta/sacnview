@@ -20,6 +20,8 @@
 #include "streamingacn.h"
 #include <QWidget>
 
+class QCheckBox;
+class QComboBox;
 class sACNListener;
 class SACNSourceTableModel;
 
@@ -45,6 +47,10 @@ public:
 
     Q_INVOKABLE QJsonObject getJsonConfiguration() const;
     Q_INVOKABLE void setJsonConfiguration(const QJsonObject & json);
+
+    // The merge mode and Apply sync of every open Universe View from the Preferences (they are
+    // global: one setting for all the universes)
+    static void refreshMergeControls();
 
 protected slots:
     void refreshTitle();
@@ -81,6 +87,11 @@ private:
     void checkBind();
 
     void updateButtons(bool running);
+
+    void setupMergeControls();
+    void showMergeSettings();
+    QComboBox * m_cbMergeMode = nullptr;
+    QCheckBox * m_cbApplySync = nullptr;
 
     QString prioText(const sACNSource * source, int address) const;
 

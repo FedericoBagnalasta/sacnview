@@ -336,7 +336,7 @@ void ReceiverTestWindow::addTests(const std::vector<SuiteTest> & tests)
 
 void ReceiverTestWindow::addFolder()
 {
-    const QString dir = QFileDialog::getExistingDirectory(this, tr("Add the scenarios of a folder"));
+    const QString dir = QFileDialog::getExistingDirectory(this, tr("Add the scenarios of a folder"), TestSuite::scenariosFolder());
     if (dir.isEmpty()) return;
     QStringList errors;
     const auto tests = TestSuite::load(dir, QFileInfo(dir).fileName(), errors);

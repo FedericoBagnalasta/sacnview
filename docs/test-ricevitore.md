@@ -24,7 +24,12 @@ Pulsante **Receiver Test** nella barra a sinistra (accanto a Scenario). La fines
 di una categoria seleziona tutti i suoi test). Colonna **Needs**: le funzioni richieste; colonna
 **Result**: l'esito dell'ultima esecuzione. Selezionando un test compaiono la descrizione, il
 numero di domande e la durata. **Add folder...** aggiunge gli scenari `.json` di una cartella
-(vedi "Scrivere un test").
+(vedi "Scrivere un test"); la finestra di scelta parte da `Documenti\sACNView\Scenarios`.
+
+Fino al 13 dicembre 2026 l'app mostrava "0 test": in `res/testsuite.qrc` il prefisso `/testsuite`
+si sommava al percorso `testsuite/...` e i file finivano in `:/testsuite/testsuite/`. I test
+automatici leggevano i file dal disco e non se ne accorgevano; ora il prefisso Ã¨ `/` e
+`TestSuiteLibrary.FilesAreValid` carica anche la libreria compilata nelle risorse.
 
 **Esecuzione**: **Start** esegue i test selezionati in ordine, **Stop** interrompe (le sorgenti si
 fermano con Stream_Terminated), **Save report...** salva il report in Markdown.
@@ -128,6 +133,10 @@ Un test è uno scenario ([scenari.md](scenari.md)) con alcune chiavi in più:
 Gli stessi file si eseguono anche nella finestra **Scenario**: lì le domande compaiono in una
 finestra di dialogo e le note nel log. Per aggiungere un test alla libreria integrata si aggiunge
 il file in `res/testsuite/` e in `res/testsuite.qrc` (un test in CI verifica che ci siano entrambi).
+
+Una copia della libreria si trova in `Documenti\sACNView\Scenarios\Library`: la crea l'app la prima
+volta che si apre una finestra di scelta degli scenari, e ricopia i file mancanti (quelli
+modificati restano come sono). Gli scenari propri vanno in `Documenti\sACNView\Scenarios`.
 
 ## Report
 

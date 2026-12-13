@@ -1,5 +1,5 @@
 <RCC>
-    <qresource prefix="/testsuite">
+    <qresource prefix="/">
         <file>testsuite/01-single-source-levels.json</file>
         <file>testsuite/02-stream-terminated.json</file>
         <file>testsuite/03-source-timeout.json</file>

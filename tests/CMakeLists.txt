@@ -20,6 +20,7 @@ add_executable(unit_test_sACNView
   test_sender_packets.cpp
   test_receiver_merge.cpp
   test_scenario.cpp
+  ../res/testsuite.qrc
 )
 
 target_include_directories(unit_test_sACNView PRIVATE
