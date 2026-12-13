@@ -8,7 +8,7 @@ future. Per ogni scelta: cosa fa il codice, da dove viene e dove cambiarla.
 | Sigla | Significato |
 |---|---|
 | **D** | Decisa dal proprietario del fork (2 dicembre 2026) |
-| **C** | Confermata dal proprietario dopo l'implementazione (2 dicembre 2026) |
+| **C** | Confermata dal proprietario dopo l'implementazione (2 dicembre 2026; S2 il 13 dicembre 2026) |
 | **A** | **Arbitraria**: scelta durante lo sviluppo, non decisa né confermata |
 | **E** | Ereditata da sACNView upstream, non modificata (può differire dal ricevitore in prova) |
 
@@ -50,7 +50,7 @@ proprietario, per allinearli al ricevitore in prova.
 | # | Scelta | Origine | Dove si cambia |
 |---|---|---|---|
 | S1 | **Perdita della sorgente al timeout di 2,5 s** senza pacchetti 0x00 (`E131_NETWORK_DATA_LOSS_TIMEOUT`), senza "hold last look": esce dal merge appena scade. La cancellazione dalla lista (`sourceLost`) richiede che siano scaduti anche gli 0xDD, se li inviava. Upstream la sorgente restava per altri 1000 ms (`m_ssHLL`); ora `m_ssHLL = 0` | D | `m_ssHLL` (`sacnlistener.h`) |
-| S2 | **Dopo Stream_Terminated la sorgente esce dal merge subito**, con un merge completo eseguito all'arrivo del pacchetto (upstream: resta 1 s). Da R2.8 la sorgente risulta persa subito (come al timeout): se riparte con lo stesso CID è una sorgente nuova per LTP e sync; il 2° e 3° Stream_Terminated non la riattivano, né uno 0xDD: torna solo con uno 0x00 | D | rami `STREAM_TERMINATED_OPTION` in `processDatagram()` |
+| S2 | **Dopo Stream_Terminated la sorgente esce dal merge subito**, con un merge completo eseguito all'arrivo del pacchetto (upstream: resta 1 s). Da R2.8 la sorgente risulta persa subito (come al timeout): se riparte con lo stesso CID è una sorgente nuova per LTP e sync; il 2° e 3° Stream_Terminated non la riattivano, né uno 0xDD: torna solo con uno 0x00 (confermato il 13 dicembre 2026) | C | rami `STREAM_TERMINATED_OPTION` in `processDatagram()` |
 | S3 | Una sorgente nuova, dopo i primi 1,5 s di ascolto, viene usata solo quando arriva uno 0xDD oppure dopo 1,5 s di attesa (`WAIT_PRIORITY`, regola di ETC per il PAP). Nei primi 1,5 s (`SAMPLE_TIME`) è usata subito | E | `WAIT_PRIORITY`, `SAMPLE_TIME` |
 | S4 | Lo 0xDD che smette (con i dati che continuano) non cancella la sorgente: si torna alla sua priorità dopo 2,5 s (upstream 3,5 s, per l'hold last look) | E | `checkSourceExpiration()` |
 | S5 | **I dati Preview non entrano mai nel merge**, come nel ricevitore in prova che li ignora. La sorgente resta visibile nella lista se è attiva "Show Blind/Visualizer sources (never merged)" (prima "Display Blind/Visualizer Data", default attiva); spenta, i pacchetti Preview vengono scartati all'ingresso come prima | D | `isPreview` in `performMerge()`, `GetBlindVisualizer()` in `processDatagram()` |
@@ -257,5 +257,5 @@ ordine di impatto stimato:
 | 2 dicembre 2026 | Fase 3c: scelte della fault injection sulle sorgenti (G1-G11), tutte arbitrarie |
 | 2 dicembre 2026 | Salvataggio della configurazione delle finestre Transmit come scenario: P12 aggiornata, P13-P16 nuove, tutte arbitrarie |
 | 8 dicembre 2026 | Test del ricevitore (R2.5): sezione nuova, V1-V13, tutte arbitrarie |
-| 13 dicembre 2026 | S2 completata (R2.8): la sorgente con Stream_Terminated è persa subito, non al controllo di scadenza; applica le regole già decise (uscita immediata, nuova sorgente = cambio più recente) |
+| 13 dicembre 2026 | S2 completata (R2.8): la sorgente con Stream_Terminated è persa subito, non al controllo di scadenza; applica le regole già decise (uscita immediata, nuova sorgente = cambio più recente). Confermata dal proprietario lo stesso giorno: S2 passa a C |
 | 8 dicembre 2026 | Casi limite del catalogo (R2.6): V10 aggiornata, V14-V17 nuove, tutte arbitrarie; voce 9 in "Da rivedere" |
