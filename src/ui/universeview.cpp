@@ -126,7 +126,7 @@ void UniverseView::setupMergeControls()
         Preferences::Instance().SetRxApplySync(apply);
         refreshMergeControls();
     });
-    showMergeSettings();
+    // Shown by showEvent(), also after a scenario changed the settings
 }
 
 void UniverseView::showMergeSettings()

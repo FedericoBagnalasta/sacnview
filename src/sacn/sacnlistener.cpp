@@ -201,11 +201,9 @@ void sACNListener::sourceLostNow(sACNSource * ps)
     leaveSyncMode(ps);
     ps->sync_state = sACNSource::SyncState::NotSynchronized;
     ps->ltp_new = true;
-    char cidstr[CID::CIDSTRINGBYTES];
-    CID::CIDIntoString(ps->src_cid, cidstr);
     emit sourceLost(ps);
     m_mergeAll = true;
-    qDebug() << "Lost source " << cidstr;
+    qDebug() << "Lost source " << QString(ps->src_cid);
 }
 
 void sACNListener::readPendingDatagrams()
@@ -415,15 +413,13 @@ void sACNListener::processDatagram(
             ps->pathway_secure.digestOk = false;
         }
 
-        // The 2nd and 3rd Stream_Terminated packets of a source already lost do not revive it, nor
-        // does a 0xDD packet after its 0x00 Stream_Terminated (it would bring back the old levels)
-        if (!ps->src_valid
-            && ((options & STREAM_TERMINATED_OPTION) == STREAM_TERMINATED_OPTION
-                || (ps->terminated && start_code != STARTCODE_DMX)))
-            return;
-
+        const bool streamTerminated = (options & STREAM_TERMINATED_OPTION) == STREAM_TERMINATED_OPTION;
         if (!ps->src_valid)
         {
+            // The 2nd and 3rd Stream_Terminated packets of a source already lost do not revive it,
+            // nor does a 0xDD packet after its 0x00 Stream_Terminated (it would bring back the old levels)
+            if (streamTerminated || (ps->terminated && start_code != STARTCODE_DMX)) return;
+
             // This is a source which is coming back online, so we need to repeat the steps
             // for initial source aquisition
             ps->active.SetInterval(std::chrono::milliseconds(E131_NETWORK_DATA_LOSS_TIMEOUT + m_ssHLL));
@@ -437,7 +433,7 @@ void sACNListener::processDatagram(
             ps->terminated = false;
         }
 
-        if ((options & STREAM_TERMINATED_OPTION) == STREAM_TERMINATED_OPTION)
+        if (streamTerminated)
         {
             // Source is terminating: levels held for synchronization are not applied any more
             if (start_code == STARTCODE_DMX)

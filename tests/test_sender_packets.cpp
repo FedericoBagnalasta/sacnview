@@ -1710,15 +1710,11 @@ TEST_F(SenderPackets, RestartKeepsLevels)
     s.setLevel(quint16(0), quint8(200));
     s.setLevel(quint16(9), quint8(77));
     m_capture->pump(200);
-    const auto dmxOf = [&](const QByteArray & cid) {
-        return m_capture->select([&](const Packet & p) { return p.isDmx() && p.cid == cid; });
-    };
 
-    // New CID: every packet of the new stream has the levels
+    // New CID: every packet of the new stream has the levels (dataOf(): current CID)
     s.setCID(CID::CreateCid());
-    const QByteArray cid = rawCid(s);
     m_capture->pump(300);
-    auto dmx = dmxOf(cid);
+    auto dmx = dataOf(s, STARTCODE_DMX);
     ASSERT_FALSE(dmx.empty()) << "no data with the new CID";
     for (const auto & p : dmx) EXPECT_EQ(200, static_cast<quint8>(p.payload[0])) << "packet without the levels at t=" << p.t << " ms";
     EXPECT_EQ(77, static_cast<quint8>(dmx.back().payload[9]));
@@ -1726,7 +1722,7 @@ TEST_F(SenderPackets, RestartKeepsLevels)
     // New Slot Count: same stream, no Stream_Terminated
     s.setSlotCount(256);
     m_capture->pump(300);
-    dmx = dmxOf(cid);
+    dmx = dataOf(s, STARTCODE_DMX);
     for (const auto & p : dmx) EXPECT_FALSE(p.terminated()) << "Stream_Terminated at t=" << p.t << " ms";
     ASSERT_FALSE(dmx.empty());
     EXPECT_EQ(256, dmx.back().payload.size());
@@ -1735,9 +1731,8 @@ TEST_F(SenderPackets, RestartKeepsLevels)
     // Suspend 0x00 goes on across a restart
     s.setDmxSuspended(true);
     s.setCID(CID::CreateCid());
-    const QByteArray cid2 = rawCid(s);
     m_capture->pump(300);
-    EXPECT_TRUE(dmxOf(cid2).empty()) << "0x00 sent while suspended";
+    EXPECT_TRUE(dataOf(s, STARTCODE_DMX).empty()) << "0x00 sent while suspended";
     EXPECT_TRUE(s.isDmxSuspended());
 }
 
@@ -1782,4 +1777,39 @@ TEST_F(SenderPackets, SyncMasterRestartKeepsSequence)
     const auto syncs = syncsOf(kSync);
     ASSERT_GE(syncs.size(), 10u);
     expectContinuousSequence(syncs);
+}
+
+// Started with its levels: the first packet already has them (not a frame of 0 before)
+TEST_F(SenderPackets, StartWithLevelsFirstPacket)
+{
+    auto & s = makeSource(3919);
+    QByteArray levels(512, '\0');
+    levels[0] = char(255);
+    levels[511] = char(9);
+    s.startSending(false, levels);
+    m_capture->pump(300);
+    const auto dmx = dataOf(s, STARTCODE_DMX);
+    ASSERT_FALSE(dmx.empty());
+    for (const auto & p : dmx) EXPECT_EQ(255, static_cast<quint8>(p.payload[0])) << "packet without the levels at t=" << p.t << " ms";
+    EXPECT_EQ(9, static_cast<quint8>(dmx.front().payload[511]));
+}
+
+// Stop in per-address mode and start at once in per-source mode, same CID: the 0xDD stream left
+// terminating does not terminate the source
+TEST_F(SenderPackets, QuickRestartPerSourceAfterPerAddress)
+{
+    auto & s = makeSource(3920);
+    auto pap = papPattern(150, 100);
+    s.setPerChannelPriorities(pap.data());
+    s.setPriorityMode(PriorityMode::PER_ADDRESS);
+    s.startSending();
+    m_capture->pump(500);
+
+    s.stopSending();
+    s.setPriorityMode(PriorityMode::PER_SOURCE);
+    s.startSending();
+    const qint64 tStart = m_capture->now();
+    m_capture->pump(1000);
+    for (const auto & p : between(dataOf(s), tStart + kSettleMs, m_capture->now()))
+        EXPECT_FALSE(p.terminated()) << "Stream_Terminated after the restart, start code " << int(p.startCode) << " at t=" << p.t << " ms";
 }

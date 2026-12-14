@@ -453,10 +453,9 @@ void transmitwindow::setupSourceFaults()
         m_sender->injectSequenceFault(cbSequence->currentIndex() + 1, sbSequence->value());
     });
     connect(btnCid, &QPushButton::clicked, this, [this, leCid]() {
-        // A full UUID only: StringToCID() skips the characters that are not hex digits and fills
-        // the missing ones with 0, so a truncated CID would become a different one
+        // A full UUID only (StringToCID() would fill a truncated one with 0)
         const QUuid uuid(leCid->text().trimmed());
-        const CID cid = uuid.isNull() ? CID() : CID::StringToCID(uuid.toString(QUuid::WithoutBraces).toLatin1().constData());
+        const CID cid = uuid.isNull() ? CID() : CID(reinterpret_cast<const quint8 *>(uuid.toRfc4122().constData()));
         if (cid.isNull())
         {
             QMessageBox::warning(this, tr("CID"), tr("Not a valid CID"));
@@ -670,13 +669,14 @@ void transmitwindow::on_btnStart_pressed()
         // packets already carry them
         m_sender->setPerChannelPriorities(m_perAddressPriorities.data());
 
-        m_sender->startSending(ui->cbBlind->isChecked());
+        // The levels in the first packet: started first, it went out with all 0
+        m_sender->startSending(
+            ui->cbBlind->isChecked(),
+            QByteArray(
+                reinterpret_cast<const char *>(m_levels.data()),
+                static_cast<int>(std::min(m_levels.size(), static_cast<size_t>(m_slotCount) - 1))));
 
         setUniverseOptsEnabled(false);
-
-        m_sender->setLevel(
-            m_levels.data(),
-            static_cast<int>(std::min(m_levels.size(), static_cast<size_t>(m_slotCount) - 1)));
         m_sender->setPerChannelPriorities(m_perAddressPriorities.data());
         on_tabWidget_currentChanged(ui->tabWidget->currentIndex());
     }

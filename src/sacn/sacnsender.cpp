@@ -71,9 +71,10 @@ sACNSentUniverse::~sACNSentUniverse()
     stopSending();
 }
 
-void sACNSentUniverse::startSending(bool preview)
+void sACNSentUniverse::startSending(bool preview, const QByteArray & levels)
 {
     Q_ASSERT(isSending() == false);
+    if (!levels.isEmpty()) m_startLevels = levels;
 
     quint8 options = NO_OPTIONS_VALUE;
 
@@ -111,14 +112,14 @@ void sACNSentUniverse::startSending(bool preview)
         unicastAddress,
         m_version);
     streamServer->setSecurePassword(m_handle, m_password);
-    // Levels of the stream before a restart (restartSending), written before the first packet
-    if (!m_restartLevels.isEmpty())
+    // Levels of the first packet (the caller's, or those before a restart), written before it goes out
+    if (!m_startLevels.isEmpty())
     {
         streamServer->editUniverse(m_handle, m_slotData, [&]() {
-            memcpy(m_slotData, m_restartLevels.constData(), std::min<int>(m_restartLevels.size(), m_slotCount));
+            memcpy(m_slotData, m_startLevels.constData(), std::min<int>(m_startLevels.size(), m_slotCount));
             return false; // marked dirty below
         });
-        m_restartLevels.clear();
+        m_startLevels.clear();
     }
     // Fault injection: 0x00 suspended, or held back so that the 0xDD goes out first
     // (before the first dirty mark, or the TickLoop could send it in between)
@@ -568,7 +569,7 @@ void sACNSentUniverse::setSecurePassword(const QString & password)
 {
     if (m_password == password) return;
     m_password = password;
-    if (m_isSending) restartSending(m_slotCount, true);
+    if (m_isSending) CStreamServer::getInstance()->setSecurePassword(m_handle, m_password); // used from the next packet
 
     emit passwordChange();
 }
@@ -590,10 +591,10 @@ void sACNSentUniverse::restartSending(quint16 slotsSent, bool sameStream)
 {
     // The new streams have new packet buffers (CreateUniverse): startSending() writes the levels sent
     // so far in them before the first packet, and the fault injection suspensions go on
-    m_restartLevels = QByteArray(reinterpret_cast<const char *>(m_slotData), std::min<int>(slotsSent, MAX_DMX_ADDRESS));
+    m_startLevels = QByteArray(reinterpret_cast<const char *>(m_slotData), std::min<int>(slotsSent, MAX_DMX_ADDRESS));
     const bool dmxSuspended = m_dmxSuspended;
     const bool papSuspended = m_papSuspended;
-    // Same CID and universe (slot count, password): no Stream_Terminated, receivers keep the source
+    // Same CID and universe (slot count): no Stream_Terminated, receivers keep the source
     stopSending(!sameStream);
     m_dmxSuspended = dmxSuspended;
     m_papSuspended = papSuspended;
@@ -745,31 +746,41 @@ void CStreamServer::TickLoop()
         // interval ends later than one whole minimum interval of a universe due to send (a much
         // lower maximum rate) does not hold back the faster one; it joins the group at the first
         // send after its own interval. Close rates still wait for each other and keep their rate.
-        std::set<quint16> firingSyncAddresses;
-        std::set<quint16> waitingSyncAddresses;
-        std::map<quint16, tock::resolution_t> firingInterval; // shortest minimum interval of the universes due
-        std::vector<std::pair<quint16, tock::resolution_t>> insideInterval; // (sync address, time left)
+        // The lists are members: the loop runs continuously and they keep their capacity
+        m_syncFiring.clear();
+        m_syncInside.clear();
+        m_syncWaiting.clear();
+        const auto firing = [this](quint16 address) {
+            return std::find_if(m_syncFiring.begin(), m_syncFiring.end(), [address](const auto & f) { return f.first == address; });
+        };
+        const auto isWaiting = [this](quint16 address) {
+            return std::find(m_syncWaiting.begin(), m_syncWaiting.end(), address) != m_syncWaiting.end();
+        };
         for (const auto & u : m_multiverse)
         {
             if (!u.psend || u.suspended || u.sync_address == NOT_SYNCHRONIZED_VALUE) continue;
-            if (!u.min_interval.Expired())
+            const auto left = u.min_interval.Remaining(); // one clock read: 0 = expired
+            if (left > tock::resolution_t::zero())
             {
-                insideInterval.emplace_back(u.sync_address, u.min_interval.Remaining());
+                m_syncInside.emplace_back(u.sync_address, left);
                 continue;
             }
-            const auto interval = u.min_interval.GetInterval();
             if (!(u.isdirty || u.num_suppress_remaining || u.send_interval.Expired())) continue;
-            firingSyncAddresses.insert(u.sync_address);
-            const auto shortest = firingInterval.find(u.sync_address);
-            if (shortest == firingInterval.end() || interval < shortest->second) firingInterval[u.sync_address] = interval;
+            const auto interval = u.min_interval.GetInterval();
+            const auto f = firing(u.sync_address);
+            if (f == m_syncFiring.end())
+                m_syncFiring.emplace_back(u.sync_address, interval);
+            else
+                f->second = std::min(f->second, interval);
         }
-        for (const auto & [address, left] : insideInterval)
+        for (const auto & [address, left] : m_syncInside)
         {
-            const auto shortest = firingInterval.find(address);
-            if (shortest == firingInterval.end() || left <= shortest->second) waitingSyncAddresses.insert(address);
+            const auto f = firing(address);
+            if ((f == m_syncFiring.end() || left <= f->second) && !isWaiting(address)) m_syncWaiting.push_back(address);
         }
-        for (const auto address : waitingSyncAddresses)
-            firingSyncAddresses.erase(address);
+        m_syncFiring.erase(
+            std::remove_if(m_syncFiring.begin(), m_syncFiring.end(), [&](const auto & f) { return isWaiting(f.first); }),
+            m_syncFiring.end());
         // Sync packets to send after all the data of this tick
         std::set<syncKey> pendingSync;
 
@@ -777,7 +788,7 @@ void CStreamServer::TickLoop()
         std::set<quint16> syncSentBefore;
         {
             std::set<syncKey> beforeKeys;
-            for (const auto address : firingSyncAddresses)
+            for (const auto & [address, shortest] : m_syncFiring)
             {
                 const SyncFault & fault = syncFaultOf(address);
                 if (!fault.beforeData || fault.suspended || fault.rateHz > 0) continue;
@@ -799,7 +810,7 @@ void CStreamServer::TickLoop()
             if (it->suspended) continue;
 
             // Synchronized universe whose group is waiting (see pass 1): send with the group later
-            if (it->sync_address != NOT_SYNCHRONIZED_VALUE && waitingSyncAddresses.count(it->sync_address)) continue;
+            if (it->sync_address != NOT_SYNCHRONIZED_VALUE && isWaiting(it->sync_address)) continue;
 
             //If this has been send 3 times (or more?) with a termination flag
             //then it's time to kill it
@@ -822,7 +833,7 @@ void CStreamServer::TickLoop()
 
             // Another universe of the same sync group is sending in this tick
             const bool syncForced = it->sync_address != NOT_SYNCHRONIZED_VALUE
-                && firingSyncAddresses.count(it->sync_address);
+                && firing(it->sync_address) != m_syncFiring.end();
 
             //If valid, either a dirty, still about to supress rate, send_interval or sync group will cause a send
             if (it->psend && (it->isdirty || it->num_suppress_remaining || it->send_interval.Expired() || syncForced))
@@ -992,12 +1003,13 @@ bool CStreamServer::CreateUniverse(
     QMutexLocker locker(&m_writeMutex);
     if (universe == 0) return false;
 
-    // A stream of the same source, universe and start code still sending its Stream_Terminated
-    // packets (a stop just before this start) would terminate the new one at the receivers: it is
-    // removed now, without its remaining terminations
+    // A stream of the same source and universe still sending its Stream_Terminated packets (a stop
+    // just before this start) would terminate the new one at the receivers: it is removed now,
+    // without its remaining terminations. Any start code: a 0xDD left terminating (stop in
+    // per-address mode, start in per-source mode) drops the whole source too
     for (auto & u : m_multiverse)
     {
-        if (u.psend && u.number == universe && u.start_code == start_code && u.cid == source_cid
+        if (u.psend && u.number == universe && u.cid == source_cid
             && GetStreamTerminated(u.psend) && u.resume_after_terminate < 0)
             DoDestruction(u.handle);
     }
@@ -1180,8 +1192,8 @@ void CStreamServer::DestroyUniverse(uint handle)
             SetStreamTerminated(m_multiverse[handle].psend, true);
             // Send the first Stream_Terminated packet now, not at the next keep-alive (up to
             // ~850 ms later): receivers drop the source when the stop is pressed. The 3 packets go
-            // out together, at the maximum rate, on 0x00 and on 0xDD: at the 0xDD keep-alive rate
-            // they took up to 2 s, and a source restarted meanwhile (same CID) was terminated again.
+            // out together, at the maximum rate, on 0x00 and on 0xDD (at the 0xDD keep-alive rate
+            // they took up to 2 s). A source restarted meanwhile: see CreateUniverse().
             if (m_multiverse[handle].psend)
             {
                 m_multiverse[handle].isdirty = true;
@@ -1497,7 +1509,8 @@ void CStreamServer::skipSyncSequence(quint16 syncAddress, quint8 count)
 
 void CStreamServer::setSecurePassword(uint handle, const QString & password)
 {
-    m_multiverse[handle].password = password;
+    QMutexLocker locker(&m_writeMutex); // read by the TickLoop for each packet
+    if (handle < m_multiverse.size()) m_multiverse[handle].password = password;
 }
 
 void CStreamServer::setSendFrequency(uint handle, float minimum, float maximum)

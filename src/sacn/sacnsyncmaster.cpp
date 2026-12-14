@@ -67,9 +67,9 @@ void sACNSyncMaster::newStream()
 {
     // The sequence goes on from the previous stream: restarting from 1, a receiver that saw the
     // same CID recently would drop the packets as old ones (E1.31 6.7.2)
-    const quint8 sequence = m_tx ? m_tx->sequence() : m_lastSequence;
+    if (m_tx) m_lastSequence = m_tx->sequence();
     m_tx = std::make_unique<sACNSynchronizationTX>(m_cid, m_address, nullptr, m_destination);
-    if (sequence) m_tx->skipSequence(sequence);
+    m_tx->skipSequence(m_lastSequence);
 }
 
 void sACNSyncMaster::start()

@@ -332,8 +332,8 @@ void ScenarioRunner::execute(const ScenarioStep & step, int index)
                 case ScenarioStep::Type::Start:
                     if (!tx.isSending())
                     {
-                        tx.startSending(tx.isPreview());
-                        tx.setLevel(s.levels.data(), tx.slotCount());
+                        // The levels in the first packet: started first, it went out with all 0
+                        tx.startSending(tx.isPreview(), QByteArray(reinterpret_cast<const char *>(s.levels.data()), tx.slotCount()));
                     }
                     break;
                 case ScenarioStep::Type::Stop:

@@ -57,6 +57,10 @@ namespace TestSuite
         if (scenarios.isEmpty()) return QString();
         const QDir library(QDir(scenarios).filePath(QStringLiteral("Library")));
         if (!library.exists() && !QDir().mkpath(library.path())) return scenarios;
+        // Missing files copied once per session (not at every dialog)
+        static bool copied = false;
+        if (copied) return library.path();
+        copied = true;
         const QDir builtIn(kBuiltIn);
         for (const QString & name : builtIn.entryList({QStringLiteral("*.json")}, QDir::Files, QDir::Name))
         {

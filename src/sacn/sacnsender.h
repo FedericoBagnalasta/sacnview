@@ -121,8 +121,9 @@ public slots:
     /**
      * @brief startSending - starts sending for the selected universe
      * @param (Optional) preview - set the preview flag?
+     * @param (Optional) levels - levels of the first packet (without them it goes out with all 0)
      */
-    void startSending(bool preview = false);
+    void startSending(bool preview = false, const QByteArray & levels = QByteArray());
     /**
      * @brief stopSending - stops sending for the selected universe
      * @param terminate - true: 3 packets with Stream_Terminated, as E1.31 requires.
@@ -288,10 +289,10 @@ private slots:
 
 private:
 
-    // Stop and start again (new universe, CID, slot count, password) keeping the levels sent and the
+    // Stop and start again (new universe, CID, slot count) keeping the levels sent and the
     // suspensions; sameStream (same CID and universe): removed without Stream_Terminated
     void restartSending(quint16 slotsSent, bool sameStream);
-    QByteArray m_restartLevels; // levels for the next startSending() (restartSending)
+    QByteArray m_startLevels; // levels written by startSending() before the first packet
 
     bool m_isSending;
     // The handle for the CStreamServer universe
@@ -629,6 +630,11 @@ private:
     std::map<quint16, SyncFault> m_syncFaults;
     std::map<quint16, quint8> m_syncSkip; // one-shot sequence jumps
     std::map<quint16, unsigned int> m_syncFireCount; // for SyncFault::everyN
+    // TickLoop pass 1 (sync groups): addresses due with their shortest minimum interval, universes
+    // inside their interval with the time left, addresses waiting
+    std::vector<std::pair<quint16, tock::resolution_t>> m_syncFiring;
+    std::vector<std::pair<quint16, tock::resolution_t>> m_syncInside;
+    std::vector<quint16> m_syncWaiting;
     std::map<quint16, ttimer> m_syncRateTimers; // for SyncFault::rateHz
     std::vector<std::pair<ttimer, syncKey>> m_delayedSync; // for SyncFault::delayMs (timer, stream)
     const SyncFault & syncFaultOf(quint16 syncAddress) const;

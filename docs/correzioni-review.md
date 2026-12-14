@@ -87,7 +87,7 @@ commit:
 | **Ripetizioni rimaste su un handle riusato**: `CreateUniverse()` non azzerava `num_suppress_remaining`, così un nuovo flusso sullo stesso handle poteva partire prima di avere i dati (per esempio uno 0xDD tutto a 0) o prima della sospensione | `CreateUniverse()` lo azzera; `DestroyUniverse()` lo imposta solo per un flusso esistente | `src/sacn/sacnsender.cpp` |
 | **Frequenze vicine nello stesso gruppo**: con la prima correzione un universo a 40 Hz e uno a 44 Hz si mancavano a vicenda e scendevano a circa 22 Hz | L'eccezione vale solo per un universo il cui intervallo finisce oltre un intero intervallo minimo dell'universo da inviare (`ttimer::Remaining()`): frequenze vicine si aspettano e restano alla loro frequenza | `src/sacn/sacnsender.cpp`, `src/sacn/ACNShare/tock.*` |
 | **`syncSkip` cancellava i guasti impostati a mano** | Vedi sopra: alla fine solo il salto | `src/scenario/scenariorunner.*` |
-| **Livelli a 0 dopo un riavvio della sorgente**: Apply CID (e i cambi di universo, Slot Count, password) riavviavano la sorgente con buffer nuovi a 0, mentre la finestra mostrava ancora i fader | `restartSending()` copia i livelli inviati nel nuovo flusso | `src/sacn/sacnsender.*` |
+| **Livelli a 0 dopo un riavvio della sorgente**: Apply CID (e i cambi di universo, Slot Count, password; la password dalla semplificazione successiva si applica senza riavvio) riavviavano la sorgente con buffer nuovi a 0, mentre la finestra mostrava ancora i fader | `restartSending()` copia i livelli inviati nel nuovo flusso | `src/sacn/sacnsender.*` |
 | **Sync master riavviato**: la sequenza ripartiva da 1 con lo stesso CID, e un ricevitore scartava i primi pacchetti come vecchi | Il nuovo flusso continua la sequenza del precedente (`sACNSynchronizationTX::sequence()`), anche dopo un cambio di destinazione o di indirizzo | `src/sacn/sacnsyncmaster.*`, `src/sacn/sacnsynchronization.*` |
 | **Sorgente terminata e ripartita entro 500 ms**: il ricevitore di riferimento la riattivava come la stessa sorgente, senza contarla come nuova per LTP e sync | Con Stream_Terminated la sorgente è persa subito (come al timeout); il 2° e 3° Stream_Terminated non la riattivano. Applica le regole già decise (scelta S2 in [scelte-implementative.md](scelte-implementative.md)) | `src/sacn/sacnlistener.*` |
 
@@ -117,3 +117,37 @@ La quarta code review ha trovato due problemi, corretti anch'essi:
 
 Test: `ReceiverMerge.LtpTerminatedSourceReturnsAsNew` controlla anche che uno 0xDD dopo la
 terminazione non riattivi la sorgente.
+
+## Semplificazione dopo R2.8
+
+Stesso comportamento, meno codice e meno lavoro nel ciclo di trasmissione:
+
+- `TickLoop`, gruppi di sync: le liste del primo passaggio (`m_syncFiring`, `m_syncInside`,
+  `m_syncWaiting`) sono membri riusati a ogni giro, senza allocazioni nel ciclo che su Windows non
+  dorme; una sola lettura dell'orologio per universo (`ttimer::Remaining()`, 0 = scaduto).
+- Cambio della password Pathway Secure: applicata dal pacchetto successivo
+  (`CStreamServer::setSecurePassword()`, ora sotto `m_writeMutex`), senza riavviare la sorgente.
+- Sync master: la sequenza da continuare sta in un solo posto (`m_lastSequence`).
+- Ricevitore: il controllo di Stream_Terminated calcolato una volta; il log della sorgente persa usa
+  il CID come `QString`.
+- Apply CID: il CID viene dall'UUID in binario (`QUuid::toRfc4122()`), senza passare dal testo.
+- La copia della libreria in `Documenti\sACNView\Scenarios\Library` si aggiorna una volta per
+  sessione, non a ogni finestra di scelta.
+- Test: `RestartKeepsLevels` usa `dataOf()`; `TestSuiteLibrary.FilesAreValid` cerca i file nelle
+  risorse compilate invece di leggere `res/testsuite.qrc` come testo.
+
+Non fatte (cambierebbero il comportamento o richiederebbero una ristrutturazione più ampia): una
+copia dei livelli dentro `sACNSentUniverse` al posto di `m_restartLevels`; azzerare i livelli di una
+sorgente persa per timeout (tocca le regole del ricevitore); tenere lo stesso flusso del sync master
+tra stop e start; un segnale di cambio delle Preferenze al posto di
+`UniverseView::refreshMergeControls()`.
+
+La code review dopo la semplificazione ha trovato due problemi, corretti nello stesso commit:
+
+| Problema | Correzione | File |
+|---|---|---|
+| **Primo pacchetto a 0 all'avvio**: il passo `start` degli scenari e il pulsante Start della finestra Transmit avviavano la sorgente e solo dopo scrivevano i livelli; il primo pacchetto usciva tutto a 0 (in LTP per un attimo il cambio più recente su ogni indirizzo) | `startSending()` riceve i livelli del primo pacchetto e li scrive prima che esca (lo stesso meccanismo del riavvio, `m_startLevels`) | `src/sacn/sacnsender.*`, `src/scenario/scenariorunner.cpp`, `src/ui/transmitwindow.cpp` |
+| **Stop in Per-Address e start in Per-Source con lo stesso CID**: lo 0xDD rimasto a terminare mandava i suoi Stream_Terminated mentre la sorgente era di nuovo attiva, e il ricevitore la perdeva | `CreateUniverse()` rimuove un flusso della stessa sorgente e universo che sta terminando, con qualsiasi start code | `src/sacn/sacnsender.cpp` |
+
+Test: `StartWithLevelsFirstPacket` e `QuickRestartPerSourceAfterPerAddress`
+(`tests/test_sender_packets.cpp`).

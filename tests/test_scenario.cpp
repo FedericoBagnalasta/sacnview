@@ -948,15 +948,12 @@ TEST(TestSuiteLibrary, FilesAreValid)
     EXPECT_TRUE(builtInErrors.isEmpty()) << builtInErrors.join(QLatin1Char('\n')).toStdString();
     EXPECT_EQ(tests.size(), builtIn.size()) << "tests in the built-in library";
 
-    QFile qrc(QStringLiteral(TESTSUITE_DIR "/../testsuite.qrc"));
-    ASSERT_TRUE(qrc.open(QIODevice::ReadOnly));
-    const QString resources = QString::fromUtf8(qrc.readAll());
     QSet<QString> names;
     for (const auto & t : tests)
     {
         const QString name = QFileInfo(t.file).fileName();
         SCOPED_TRACE(name.toStdString());
-        EXPECT_TRUE(resources.contains(QStringLiteral("<file>testsuite/%1</file>").arg(name))) << "missing in res/testsuite.qrc";
+        EXPECT_TRUE(QFile::exists(TestSuite::kBuiltIn + QLatin1Char('/') + name)) << "missing in res/testsuite.qrc";
         EXPECT_NE(QStringLiteral("Other"), t.scenario.category);
         EXPECT_FALSE(t.scenario.description.isEmpty());
         EXPECT_FALSE(names.contains(t.scenario.name)) << "duplicate name";
@@ -973,7 +970,6 @@ TEST(TestSuiteLibrary, FilesAreValid)
         // Every test of the library stops its sources at the end
         EXPECT_TRUE(t.scenario.steps.back().type == ScenarioStep::Type::Stop || t.scenario.steps.back().type == ScenarioStep::Type::Check);
     }
-    EXPECT_EQ(static_cast<int>(tests.size()), static_cast<int>(resources.count(QStringLiteral("<file>"))));
 }
 
 // The expected results of the library hold on the reference receiver, moved to other universes

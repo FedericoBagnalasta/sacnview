@@ -125,7 +125,7 @@ keep-alive. Su Linux (pausa di 1 ms per ciclo, dove erano stati fatti i test ori
 scadono quasi sempre nello stesso ciclo.
 
 Correzione in `CStreamServer::TickLoop()`: il passo 1 raccoglie anche gli indirizzi di sync con
-almeno un universo ancora dentro l'intervallo minimo (`waitingSyncAddresses`); quei gruppi non
+almeno un universo ancora dentro l'intervallo minimo (`m_syncWaiting`); quei gruppi non
 partono in quel ciclo e nessuno dei loro universi viene inviato. Partono al ciclo in cui tutti i
 membri sono pronti.
 
