@@ -37,7 +37,7 @@ if(WIN32)
             endif()
             add_custom_command(TARGET sACNView
                 POST_BUILD
-                COMMAND ${SACNVIEW_MAKENSIS_FILE} /DPRODUCT_VERSION="${GIT_VERSION}" ${SACNVIEW_NSIS_FILE}
+                COMMAND ${SACNVIEW_MAKENSIS_FILE} /DPRODUCT_VERSION="${GIT_VERSION}" /DPRODUCT_VERSION_NUM=${PROJECT_VERSION}.${GIT_COMMIT_COUNT} ${SACNVIEW_NSIS_FILE}
             )
         endif()
     endif()

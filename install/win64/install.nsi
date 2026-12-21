@@ -54,6 +54,18 @@ Name "${PRODUCT_NAME}"
 !define OUTFILE "${PRODUCT_NAME}_${PRODUCT_VERSION}.exe"
 
 OutFile ${OUTFILE}
+
+; Version information of the installer (file properties), as in sACNView.exe (docs/avvio-windows.md)
+!ifdef PRODUCT_VERSION_NUM
+VIProductVersion "${PRODUCT_VERSION_NUM}"
+VIFileVersion "${PRODUCT_VERSION_NUM}"
+VIAddVersionKey /LANG=1033 "ProductName" "${PRODUCT_NAME}"
+VIAddVersionKey /LANG=1033 "CompanyName" "${PRODUCT_NAME}"
+VIAddVersionKey /LANG=1033 "FileDescription" "${PRODUCT_NAME} installer"
+VIAddVersionKey /LANG=1033 "FileVersion" "${PRODUCT_VERSION_NUM}"
+VIAddVersionKey /LANG=1033 "ProductVersion" "${PRODUCT_VERSION_NUM} (${PRODUCT_VERSION})"
+VIAddVersionKey /LANG=1033 "LegalCopyright" "Copyright Tom Steer and contributors. Apache License 2.0"
+!endif
 ShowInstDetails show
 ShowUninstDetails show
 InstallDir "$PROGRAMFILES64\${PRODUCT_NAME}"

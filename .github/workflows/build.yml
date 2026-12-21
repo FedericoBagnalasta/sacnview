@@ -47,6 +47,7 @@ jobs:
               7z e NSIS_Simple_Firewall_Plugin_Unicode.zip -o"C:\Program Files (x86)\NSIS\Plugins\x86-unicode"
             artifact: |
               ./install/win64/sACNView*.exe
+              ./install/win64/sACNView*_portable.zip
               ./out/build/windows-x64-release-installer/sACNView.pdb
             configure_preset_name: "windows-x64-release-installer"
             build_preset_name: "windows-x64-release-installer"
@@ -104,6 +105,20 @@ jobs:
     - name: CPack Package
       if: matrix.package_preset_name
       run: cpack --preset ${{matrix.package_preset_name}}
+
+    # Fork: version information checked, and a portable ZIP next to the installer (docs/avvio-windows.md)
+    - name: Version information and portable ZIP (Windows)
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        $exe = Get-Item install/deploy/sACNView.exe
+        $installer = Get-Item install/win64/sACNView_*.exe
+        foreach ($f in $exe, $installer) {
+          $v = $f.VersionInfo
+          Write-Output "$($f.Name): $($v.ProductName) | $($v.FileDescription) | $($v.FileVersion) | $($v.ProductVersion)"
+          if ($v.ProductName -ne 'sACNView' -or -not $v.FileVersion) { throw "$($f.Name) has no version information" }
+        }
+        Compress-Archive -Path install/deploy/* -DestinationPath "install/win64/$($installer.BaseName)_portable.zip"
 
     - name: Install Linuxdeploy (Linux)
       if: runner.os == 'linux'

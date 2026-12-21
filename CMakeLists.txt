@@ -362,6 +362,23 @@ else()
     project(sACNView VERSION 0.0.1)
 endif()
 
+# Windows version information (VERSIONINFO): name, description and version in the file properties.
+# Without it the executable has empty properties (docs/avvio-windows.md). The fourth number is the
+# commit count, so that every build has a higher version than the previous ones.
+if(WIN32)
+    execute_process(
+        COMMAND git rev-list --count HEAD
+        WORKING_DIRECTORY ${CMAKE_CURRENT_LIST_DIR}
+        OUTPUT_VARIABLE GIT_COMMIT_COUNT
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+    )
+    if(NOT GIT_COMMIT_COUNT MATCHES "^[0-9]+$")
+        set(GIT_COMMIT_COUNT 0)
+    endif()
+    configure_file(res/sacnview_version.rc.in ${CMAKE_CURRENT_BINARY_DIR}/sacnview_version.rc @ONLY)
+    target_sources(sACNView PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/sacnview_version.rc)
+endif()
+
 if(APPLE)
     # Macos universal binary
     set(CMAKE_OSX_ARCHITECTURES arm64 x86_64)

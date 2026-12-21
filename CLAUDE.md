@@ -31,6 +31,7 @@ Fork di `docsteer/sacnview`. Lavoro sul branch `feature/universe-sync-tx`. Docum
 
 ## Build e verifica
 - Solo Windows: non tentare build Linux o macOS. Nella CI (`.github/workflows/build.yml`) sono commentate.
+- Avvio su Windows (`docs/avvio-windows.md`): le build non sono firmate e Smart App Control può bloccare una build nuova finché Microsoft non la giudica attendibile. `sACNView.exe` e l'installer hanno le informazioni di versione (`res/sacnview_version.rc.in`, `VIProductVersion` in `install/win64/install.nsi`), controllate dal job `build`; la CI pubblica anche `sACNView_<commit>_portable.zip`. Niente firma digitale (scelta del proprietario).
 - Servono Qt 6 recente (la 6.4 fallisce sulle macro di traduzione) e i submodule `libs/blake2` e `themes/Qt-Frameless-Window-DarkStyle` (`tools/depot_tools` non serve).
 - Verifica di riferimento: la CI, job `build` (app + installer) e job `tests` (`ctest --preset windows-x64-debug-tests`). Dettagli in `docs/test-automatici.md`.
 - Ogni modifica al motore di trasmissione/ricezione va coperta da test in `tests/` (i test di pacchetti su loopback sono in `tests/test_sender_packets.cpp`; quelli del ricevitore in `tests/test_receiver_merge.cpp`, con un listener non avviato alimentato da `processDatagram()`, senza socket; quelli degli scenari in `tests/test_scenario.cpp`, con sorgenti vere in unicast verso 127.0.0.3 e `LoopbackReceiver`).
