@@ -30,7 +30,7 @@ Fork di `docsteer/sacnview`. Lavoro sul branch `feature/universe-sync-tx`. Docum
 - `moc`: nelle sezioni `slots` solo slot; `slots` è una macro, non usarla come nome.
 
 ## Build e verifica
-- Solo Windows: non tentare build Linux o macOS. Nella CI (`.github/workflows/build.yml`) sono commentate. Unica eccezione: la build locale in WSL (`~/sacnview`, `~/sacnview-build`) con cui il proprietario usa l'app senza il blocco di Smart App Control (`docs/avvio-windows.md`).
+- Solo Windows: non tentare build Linux o macOS. Nella CI (`.github/workflows/build.yml`) sono commentate. Unica eccezione: la build locale in WSL (`~/sacnview`, `~/sacnview-build`) con cui il proprietario usa l'app senza il blocco di Smart App Control (`docs/avvio-windows.md`), avviata da `install/wsl/avvia-sacnview.ps1` (apre l'UDP 5568 verso WSL solo mentre l'app è aperta; file solo ASCII).
 - Avvio su Windows (`docs/avvio-windows.md`): le build non sono firmate e Smart App Control può bloccare una build nuova finché Microsoft non la giudica attendibile. `sACNView.exe` e l'installer hanno le informazioni di versione (`res/sacnview_version.rc.in`, `VIProductVersion` in `install/win64/install.nsi`), controllate dal job `build`; la CI pubblica anche `sACNView_<commit>_portable.zip`. Niente firma digitale (scelta del proprietario).
 - Servono Qt 6 recente (la 6.4 fallisce sulle macro di traduzione) e i submodule `libs/blake2` e `themes/Qt-Frameless-Window-DarkStyle` (`tools/depot_tools` non serve).
 - Verifica di riferimento: la CI, job `build` (app + installer) e job `tests` (`ctest --preset windows-x64-debug-tests`). Dettagli in `docs/test-automatici.md`.

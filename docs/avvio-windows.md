@@ -63,7 +63,7 @@ wsl -d Ubuntu -- bash -lc "git clone --recurse-submodules -b feature/universe-sy
 wsl -d Ubuntu -- bash -lc "cmake -S ~/sacnview -B ~/sacnview-build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build ~/sacnview-build"
 ```
 
-Avvio (il terminale resta occupato finché l'app è aperta):
+Avvio senza ricezione dalla rete (per ricevere usare lo script più sotto; il terminale resta occupato):
 
 ```
 wsl -d Ubuntu -- bash -lc "~/sacnview-build/sACNView"
@@ -75,18 +75,51 @@ Aggiornamento all'ultima versione del branch:
 wsl -d Ubuntu -- bash -lc "cd ~/sacnview && git pull --ff-only && cmake -S . -B ~/sacnview-build && cmake --build ~/sacnview-build"
 ```
 
-### Rete verso i dispositivi (da completare)
+### Rete verso i dispositivi
 
 Con la rete predefinita di WSL (`nat`) l'app è dietro una rete virtuale: i pacchetti sACN multicast
-non arrivano ai dispositivi e viceversa. Serve la rete `mirrored`, in `C:\Users\<utente>\.wslconfig`:
+non arrivano ai dispositivi e viceversa. Serve la rete `mirrored`, con cui WSL usa le stesse schede e
+gli stessi indirizzi del PC. In `C:\Users\<utente>\.wslconfig`:
 
 ```
 [wsl2]
 networkingMode=mirrored
+
+[experimental]
+ignoredPorts=5432
 ```
 
-poi `wsl --shutdown`, che ferma tutto ciò che gira in WSL, container Docker compresi. Può servire
-anche una regola del firewall Hyper-V per l'UDP 5568 in ingresso. Non ancora applicato né provato.
+poi `wsl --shutdown`, che ferma tutto ciò che gira in WSL, container Docker compresi (ripartono da
+soli se hanno `restart=unless-stopped`). `ignoredPorts` serve solo se una porta è usata sia da un
+programma Windows sia da uno in WSL: su questo PC PostgreSQL di Windows e un container usano
+entrambi la 5432.
+
+### Avvio con la porta sACN aperta solo durante l'uso
+
+Il firewall Hyper-V di Windows scarta i pacchetti in ingresso verso WSL: senza una regola per l'UDP
+5568 sACNView trasmette ma non riceve. `install/wsl/avvia-sacnview.ps1` apre la porta all'avvio
+dell'app e la richiude alla chiusura:
+
+1. chiede la conferma di amministratore, solo per la regola del firewall: l'app gira con i permessi
+   normali;
+2. crea la regola `sACN-WSL-In` (UDP 5568, solo verso WSL, solo dalle reti a cui il PC è collegato:
+   `LocalSubnet4`) e controlla che esista; se manca avvisa che si può solo trasmettere;
+3. avvia sACNView e, quando l'app o la finestra di avvio si chiude, toglie la regola.
+
+È ammesso un solo avvio alla volta: chiudendo il primo si toglierebbe la porta anche al secondo.
+Comando, distribuzione e reti ammesse sono in alto nello script (`$Command`, `$Distro`, `$Remote`).
+
+Collegamento sul desktop (destinazione):
+
+```
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<repository>\install\wsl\avvia-sacnview.ps1"
+```
+
+Controllo dopo la chiusura (non deve trovare nulla):
+
+```
+Get-NetFirewallHyperVRule -Name "sACN-WSL-In"
+```
 
 ## Misure sulla build Windows (non sufficienti)
 
@@ -126,9 +159,19 @@ App Control (non fatto). Queste misure restano utili, ma non hanno evitato il bl
 - 21 dicembre 2026: installer e versione portatile di `cfaafdf` bloccati (eventi 3077).
 - 25 dicembre 2026: `cfaafdf` compilata in WSL (88 passi, nessun errore), app avviata, finestra
   "sACNView (Ubuntu)" sul desktop di Windows, nessun blocco. Provati i comandi di avvio e aggiornamento.
+- 25 dicembre 2026, rete `mirrored`: WSL con lo stesso indirizzo del PC, container ripartiti; multicast
+  in uscita (risposte mDNS di oltre 10 dispositivi) e in ingresso (mDNS, già ammesso dal firewall).
+- 26 dicembre 2026, `avvia-sacnview.ps1` con il firewall simulato: porta aperta e richiusa alla
+  chiusura dell'app e alla chiusura forzata della finestra di avvio, secondo avvio rifiutato, avviso
+  se la regola non si può creare.
+- 26 dicembre 2026, uso reale: funzionamento confermato dal proprietario; dopo la chiusura la regola
+  non è più presente nel firewall.
 
 ## Limiti
 
 - Ogni nuova build Windows può ancora essere bloccata finché Microsoft non la giudica attendibile.
-- In WSL non sono ancora verificati la rete verso i dispositivi e i tempi di trasmissione; i test
-  automatici girano solo nella CI Windows (GoogleTest viene scaricato solo lì).
+- In WSL non è stata misurata la precisione dei tempi di trasmissione; i test automatici girano solo
+  nella CI Windows (GoogleTest viene scaricato solo lì).
+- Se il PC si spegne di colpo la regola del firewall resta fino all'avvio successivo dello script.
+- Dispositivi con indirizzi fuori dalla rete del PC (per esempio `2.x.x.x`): va cambiato `$Remote`.
+- sACNView di Windows e quello in WSL sullo stesso PC non si vedono in multicast.
