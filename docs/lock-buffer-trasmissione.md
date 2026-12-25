@@ -56,7 +56,7 @@ scrivere può restare fermo a lungo. Nella prima esecuzione in CI di questa modi
 di `DmxStartDelaySendsPrioritiesFirst` è uscito dopo 120 ms invece che entro 100. Ora su Windows il
 `TickLoop` cede il turno (`QThread::yieldCurrentThread()`) prima di riprendere il lock: torna
 subito se nessun altro thread è pronto, quindi non rallenta l'invio, ma lascia entrare chi aspetta.
-Su Linux e macOS il ciclo dormiva già 1 ms.
+Su Linux e macOS il ciclo dormiva già 1 ms (poi ridotto a 0,1 ms, vedi [avvio-windows.md](avvio-windows.md)).
 
 **Regola.** La funzione passata a `editUniverse()` non deve chiamare altre funzioni di
 `CStreamServer`: il lock non è ricorsivo e andrebbe in deadlock.

@@ -37,7 +37,7 @@
 
 using namespace std::chrono_literals;
 #if defined(Q_OS_UNIX)
-constexpr auto tickLoopInterval = 1ms;
+constexpr auto tickLoopInterval = 100us; // Each packet is late by up to one interval: 1ms gave 43.3 Hz instead of 44
 #elif defined(Q_OS_WIN)
 constexpr auto tickLoopInterval = 0ms; // Don't use on Windows
 #endif
@@ -707,8 +707,8 @@ void CStreamServer::TickLoop()
         << ": Starting with priority"
         << this->thread()->priority()
         << " and tickLoopInterval"
-        << std::chrono::duration_cast<std::chrono::milliseconds>(tickLoopInterval).count()
-        << "ms";
+        << std::chrono::duration_cast<std::chrono::microseconds>(tickLoopInterval).count()
+        << "us";
 
     Q_ASSERT(this->thread()->priority() == tickLoopPriority);
 

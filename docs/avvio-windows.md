@@ -121,6 +121,32 @@ Controllo dopo la chiusura (non deve trovare nulla):
 Get-NetFirewallHyperVRule -Name "sACN-WSL-In"
 ```
 
+## Tempi in WSL rispetto a Windows
+
+Su Linux e macOS il ciclo di invio (`TickLoop`) dorme a ogni giro (`tickLoopInterval`), su Windows
+gira senza pause: ogni pacchetto parte in ritardo fino a una pausa intera. La pausa era di 1 ms, come
+nell'upstream; ora è di **0,1 ms**. La versione Windows non cambia.
+
+Misure del 26 dicembre 2026 su questo PC, con il motore vero di sACNView in WSL sul loopback (orario di
+invio preso dal kernel, 44 Hz, 10 s per prova). Per Windows, un programma che ne imita il ciclo di
+invio (Smart App Control può bloccare la build vera). "Sotto carico": 8 thread di calcolo su 12.
+
+| | Windows (simulato) | WSL, 1 ms | WSL, 0,1 ms |
+|---|---|---|---|
+| Frequenza reale | 43,9 Hz | 43,3 Hz (sotto carico 42,5) | 43,7 Hz (sotto carico 43,8) |
+| Deviazione standard dell'intervallo | 0,01 ms | 0,15 ms (0,34) | 0,05 ms (0,05) |
+| Intervallo massimo | 22,9 ms | 23,8 ms | 23,1 ms |
+| Cambio di livello → pacchetto, media (max) | 0,03 ms (0,08), motore in WSL senza pausa | 0,6 ms (1,1) | 0,1 ms (0,25) |
+| CPU con un universo | un core intero, motore in WSL senza pausa | 4% di un core | 8% di un core |
+
+- Sync, 8 universi: circa 0,1 ms dal primo dato al sync, nessun gruppo incompleto con entrambe le pause.
+- Ricezione: circa 0,1 ms dal pacchetto ai livelli uniti, di solito entro 0,6 ms; un caso isolato di
+  19 ms in una prova su cinque. Nessun confronto con Windows.
+- Rete, verso un host sul Wi-Fi: WSL aggiunge circa 1 ms tra andata e ritorno. Il Wi-Fi pesa molto di
+  più, con picchi di circa 110 ms sia da Windows sia da WSL: per confrontare i tempi usare il cavo.
+- Pacchetti persi: UDP da WSL 999 risposte su 1000. Il `ping` da WSL perde dal 3 al 18% dei pacchetti e
+  da Windows nessuno, con pacchetti piccoli e grandi: non usarlo per giudicare la rete di WSL.
+
 ## Misure sulla build Windows (non sufficienti)
 
 Non esiste un modo garantito per evitare il blocco su Windows senza firma, a parte disattivare Smart
@@ -170,7 +196,8 @@ App Control (non fatto). Queste misure restano utili, ma non hanno evitato il bl
 ## Limiti
 
 - Ogni nuova build Windows può ancora essere bloccata finché Microsoft non la giudica attendibile.
-- In WSL non è stata misurata la precisione dei tempi di trasmissione; i test automatici girano solo
+- In WSL non sono stati misurati i tempi verso un dispositivo vero, in multicast e via cavo, né la
+  fluidità dell'interfaccia grafica; i test automatici girano solo
   nella CI Windows (GoogleTest viene scaricato solo lì).
 - Se il PC si spegne di colpo la regola del firewall resta fino all'avvio successivo dello script.
 - Dispositivi con indirizzi fuori dalla rete del PC (per esempio `2.x.x.x`): va cambiato `$Remote`.
