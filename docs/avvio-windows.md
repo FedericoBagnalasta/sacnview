@@ -19,6 +19,7 @@ registro di Explorer e del driver NVIDIA, che annota ogni avvio di un programma 
 | `dc42746` | 13 dicembre 2026, 21:14 | avviata |
 | `d859153` | 14 dicembre 2026, dalle 22:28 | bloccata a ogni tentativo (5 volte), bloccato anche il disinstallatore |
 | `d859153`, stesso file (stesso hash SHA-256) | 21 dicembre 2026 | **avviata** |
+| `cfaafdf` (installer e versione portatile) | 21 dicembre 2026, 23:02 | bloccata |
 
 - Chi blocca: **Smart App Control** (criterio `VerifiedAndReputableDesktop`, eventi 3077 e 3118).
   È attivo dal 20 agosto 2026 e il suo stato non è cambiato da allora.
@@ -44,11 +45,53 @@ stesso file: il PC invia a Microsoft i file sconosciuti da analizzare, e il giud
 Microsoft non pubblica i criteri, quindi non si può sapere perché `d859153` sia stata bloccata e
 `dc42746` no.
 
-## Soluzione (senza firma digitale)
+## Soluzione: sACNView in WSL
 
-Non esiste un modo garantito per evitare il blocco senza firma, a parte disattivare Smart App
-Control (non fatto: per riattivarlo può servire reinstallare Windows). Le misure adottate rendono
-il blocco meno probabile e, se capita, senza conseguenze:
+Il 21 dicembre 2026 Smart App Control ha bloccato anche la build `cfaafdf`, che aveva già le
+informazioni di versione: prima l'installer (23:02), poi la versione portatile (23:03). Le misure
+su Windows descritte più sotto quindi **non bastano**.
+
+Smart App Control controlla i programmi Windows, non quelli Linux eseguiti in WSL. sACNView si
+compila in Ubuntu (WSL2) sullo stesso PC e la finestra compare sul desktop di Windows (WSLg).
+Non serve la firma e Smart App Control resta attivo.
+
+Preparazione (una volta sola; Ubuntu 26.04, Qt 6.10.2, GCC 15.2):
+
+```
+wsl -d Ubuntu -u root -- bash -lc "apt-get update && apt-get install -y build-essential cmake ninja-build qt6-base-dev qt6-multimedia-dev libqt6opengl6-dev qt6-tools-dev qt6-tools-dev-tools qt6-l10n-tools qt6-wayland libgl1-mesa-dev libpcap-dev zlib1g-dev"
+wsl -d Ubuntu -- bash -lc "git clone --recurse-submodules -b feature/universe-sync-tx https://github.com/FedericoBagnalasta/sacnview.git ~/sacnview"
+wsl -d Ubuntu -- bash -lc "cmake -S ~/sacnview -B ~/sacnview-build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build ~/sacnview-build"
+```
+
+Avvio (il terminale resta occupato finché l'app è aperta):
+
+```
+wsl -d Ubuntu -- bash -lc "~/sacnview-build/sACNView"
+```
+
+Aggiornamento all'ultima versione del branch:
+
+```
+wsl -d Ubuntu -- bash -lc "cd ~/sacnview && git pull --ff-only && cmake -S . -B ~/sacnview-build && cmake --build ~/sacnview-build"
+```
+
+### Rete verso i dispositivi (da completare)
+
+Con la rete predefinita di WSL (`nat`) l'app è dietro una rete virtuale: i pacchetti sACN multicast
+non arrivano ai dispositivi e viceversa. Serve la rete `mirrored`, in `C:\Users\<utente>\.wslconfig`:
+
+```
+[wsl2]
+networkingMode=mirrored
+```
+
+poi `wsl --shutdown`, che ferma tutto ciò che gira in WSL, container Docker compresi. Può servire
+anche una regola del firewall Hyper-V per l'UDP 5568 in ingresso. Non ancora applicato né provato.
+
+## Misure sulla build Windows (non sufficienti)
+
+Non esiste un modo garantito per evitare il blocco su Windows senza firma, a parte disattivare Smart
+App Control (non fatto). Queste misure restano utili, ma non hanno evitato il blocco di `cfaafdf`:
 
 1. **Informazioni di versione** in `sACNView.exe` e nell'installer: nome, produttore, descrizione,
    nome originale del file, copyright, versione `0.0.1.<numero di commit>` con l'hash del commit.
@@ -68,7 +111,7 @@ il blocco meno probabile e, se capita, senza conseguenze:
 
 ## Se una build viene bloccata
 
-- Usare la build precedente (versione portatile o installata) e riprovare la nuova dopo qualche
+- Usare sACNView in WSL (vedi sopra), oppure la build Windows precedente, e riprovare la nuova dopo qualche
   giorno: per `d859153` è bastata una settimana.
 - Per accelerare, si può inviare il file a Microsoft come falso positivo dal portale di invio file
   di Microsoft Security Intelligence (account Microsoft richiesto; vale per quel file soltanto).
@@ -80,8 +123,12 @@ il blocco meno probabile e, se capita, senza conseguenze:
   `FAE5DD9E…4FB6`, lo stesso bloccato il 14 dicembre): in esecuzione, nessun nuovo evento di
   blocco.
 - CI: build con le informazioni di versione controllate e ZIP portatile negli artefatti.
+- 21 dicembre 2026: installer e versione portatile di `cfaafdf` bloccati (eventi 3077).
+- 25 dicembre 2026: `cfaafdf` compilata in WSL (88 passi, nessun errore), app avviata, finestra
+  "sACNView (Ubuntu)" sul desktop di Windows, nessun blocco. Provati i comandi di avvio e aggiornamento.
 
 ## Limiti
 
-- Ogni nuova build può ancora essere bloccata finché Microsoft non la giudica attendibile.
-- La firma digitale (esclusa per scelta) resta l'unico modo per non dipendere dal giudizio.
+- Ogni nuova build Windows può ancora essere bloccata finché Microsoft non la giudica attendibile.
+- In WSL non sono ancora verificati la rete verso i dispositivi e i tempi di trasmissione; i test
+  automatici girano solo nella CI Windows (GoogleTest viene scaricato solo lì).
