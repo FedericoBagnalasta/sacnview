@@ -58,7 +58,9 @@ Le chiavi sconosciute sono un errore, per non perdere un refuso.
 | `sync` | Universe Synchronization applicata in ricezione | `false` |
 | `preroll` | ms di ascolto prima di t = 0 (0-60000) | 2000 |
 
-Le Preferenze di ricezione vengono impostate all'avvio e ripristinate alla fine.
+Le Preferenze di ricezione vengono impostate all'avvio e ripristinate alla fine: modalità di merge e sync dallo
+scenario, 0xDD usato, priorità fuori range scartate, dati non sicuri ammessi. Finché lo scenario gira non si possono
+modificare. Il timeout di trasmissione delle Preferenze non ferma le sorgenti dello scenario.
 
 **`sources`**: una voce per sorgente; la chiave è l'identificativo usato nei passi.
 

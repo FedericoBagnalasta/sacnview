@@ -99,9 +99,15 @@ void ScenarioRunner::start()
     auto & prefs = Preferences::Instance();
     m_savedMerge = prefs.GetRxMergeMode();
     m_savedApplySync = prefs.GetRxApplySync();
+    m_savedEtcDd = prefs.GetETCDD();
+    m_savedMergeIllegal = prefs.GetMergeIllegalPriorities();
+    m_savedSecureOnly = prefs.GetPathwaySecureRxDataOnly();
     const auto merge = m_mergeOverride >= 0 ? static_cast<Preferences::RxMergeMode>(m_mergeOverride) : m_scenario.merge;
     prefs.SetRxMergeMode(merge);
     prefs.SetRxApplySync(m_scenario.applySync);
+    prefs.SetETCDD(true);
+    prefs.SetMergeIllegalPriorities(false);
+    prefs.SetPathwaySecureRxDataOnly(false);
     if (m_referenceEnabled)
         m_receiver->prepare(m_scenario.expectedUniverses());
     else
@@ -150,6 +156,7 @@ void ScenarioRunner::createSources()
         const ScenarioSource & cfg = m_scenario.sources[i];
         SourceState & s = m_sources[i];
         s.sender = std::make_unique<sACNSentUniverse>(cfg.universe);
+        s.sender->setTransmitTimeoutEnabled(false); // only the steps of the scenario stop a source
         s.sender->setCID(s.cid);
         s.sender->setName(cfg.name);
         s.sender->setPerSourcePriority(cfg.priority);
@@ -457,6 +464,9 @@ void ScenarioRunner::finish(bool aborted)
     m_receiver->release();
     Preferences::Instance().SetRxMergeMode(m_savedMerge);
     Preferences::Instance().SetRxApplySync(m_savedApplySync);
+    Preferences::Instance().SetETCDD(m_savedEtcDd);
+    Preferences::Instance().SetMergeIllegalPriorities(m_savedMergeIllegal);
+    Preferences::Instance().SetPathwaySecureRxDataOnly(m_savedSecureOnly);
     s_busy = false; // finish() is reached only by the runner that started
     m_phase = Phase::Idle;
     const bool allPassed = !aborted && m_runsDone == m_repeat && m_runsPassed == m_runsDone;

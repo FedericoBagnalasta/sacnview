@@ -105,6 +105,8 @@ public:
 
     const Scenario & scenario() const { return m_scenario; }
     bool isRunning() const { return m_phase != Phase::Idle; }
+    // A runner (of any window) is using the reception preferences: they must not be edited meanwhile
+    static bool isBusy() { return s_busy; }
     const std::vector<ScenarioStepResult> & results() const { return m_results; }
     int runsPassed() const { return m_runsPassed; }
     int runsDone() const { return m_runsDone; }
@@ -204,4 +206,7 @@ private:
     // Reference receiver settings before the scenario, restored at the end
     Preferences::RxMergeMode m_savedMerge = Preferences::RxMergeMode::HTP;
     bool m_savedApplySync = false;
+    bool m_savedEtcDd = true;
+    bool m_savedMergeIllegal = false;
+    bool m_savedSecureOnly = false;
 };

@@ -59,13 +59,13 @@
 | `SourcePauseResumesAlone`, `TerminateAndResume`, `SenderSequenceFaults.Drop`/`Jump`/`Duplicate`/`Old`/`Reset`, `SourcePriorityAbove200` | Fase 3c, fault injection sulle sorgenti (universi 3701-3708): pausa con ripresa da sola, Stream_Terminated e ripresa, anomalie di sequenza, priorità oltre 200 ([fault-injection.md](fault-injection.md)) |
 | `LevelsNeverMixedInOnePacket`, `PrioritiesNeverMixedInOnePacket` | Lock sui buffer di trasmissione (universi 3801-3802): nessun pacchetto 0x00 o 0xDD con una parte di due frame mentre i valori cambiano di continuo ([lock-buffer-trasmissione.md](lock-buffer-trasmissione.md)) |
 
-**Test del ricevitore** (fase 1, `tests/test_receiver_merge.cpp`): 23 test del merge HTP/LTP, della
+**Test del ricevitore** (fase 1, `tests/test_receiver_merge.cpp`): 25 test del merge HTP/LTP, della
 comparsa e perdita delle sorgenti (Preview, Stream_Terminated, timeout), del
 sync applicato in ricezione e dell'esportazione CSV. Non usano la rete: il listener non viene
 avviato e riceve datagrammi costruiti nel test tramite `processDatagram()`. Elenco e dettagli in
 [ricevitore-di-riferimento.md](ricevitore-di-riferimento.md).
 
-**Test degli scenari** (fasi 2-4, `tests/test_scenario.cpp`): 9 test del formato JSON, 9 esecuzioni
+**Test degli scenari** (fasi 2-4, `tests/test_scenario.cpp`): 9 test del formato JSON, 11 esecuzioni
 su loopback (sorgenti vere in unicast verso `127.0.0.3`, listener alimentati da un socket UDP) e
 2 test della libreria del test del ricevitore (R2.5, [test-ricevitore.md](test-ricevitore.md)):
 `TestSuiteLibrary.ReferenceResultsHold` esegue tutti i 41 test della libreria sul ricevitore di

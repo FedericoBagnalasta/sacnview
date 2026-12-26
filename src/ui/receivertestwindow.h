@@ -24,6 +24,7 @@
 #include <QMap>
 #include <QPointer>
 #include <QThread>
+#include <QTimer>
 #include <QWidget>
 
 #include <vector>
@@ -143,6 +144,7 @@ private:
 
     // Execution
     QThread m_thread;
+    QTimer m_nextTimer; // pause between two tests
     QPointer<ScenarioRunner> m_runner;
     std::vector<int> m_queue; // tests to run, in order
     size_t m_pos = 0;

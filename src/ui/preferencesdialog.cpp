@@ -16,6 +16,7 @@
 #include "preferencesdialog.h"
 #include "consts.h"
 #include "preferences.h"
+#include "scenariorunner.h"
 #include "securesacn.h"
 #include "src/sacn/sacnlistener.h"
 #include "streamingacn.h"
@@ -119,6 +120,12 @@ void PreferencesDialog::showEvent(QShowEvent * e)
     ui->gbETCDD->setChecked(Preferences::Instance().GetETCDD());
     ui->cbRxMergeMode->setCurrentIndex(static_cast<int>(Preferences::Instance().GetRxMergeMode()));
     ui->cbRxApplySync->setChecked(Preferences::Instance().GetRxApplySync());
+    ui->cbRxIllegalPriorities->setChecked(Preferences::Instance().GetMergeIllegalPriorities());
+    // While a scenario or receiver test runs these are its own settings, restored at its end
+    m_receptionLocked = ScenarioRunner::isBusy();
+    for (QWidget * w : std::initializer_list<QWidget *>{
+             ui->gbETCDD, ui->cbRxMergeMode, ui->cbRxApplySync, ui->cbRxIllegalPriorities, ui->cbPathwaySecureRxDataOnly})
+        w->setEnabled(!m_receptionLocked);
     ui->cbAdvancedTestMode->setChecked(Preferences::Instance().GetAdvancedTestMode());
 
     ui->gbPathwaySecureRx->setChecked(Preferences::Instance().GetPathwaySecureRx());
@@ -197,16 +204,21 @@ void PreferencesDialog::on_buttonBox_accepted()
     // Display Blind
     p.SetBlindVisualizer(ui->cbDisplayBlind->isChecked());
 
-    p.SetMergeIllegalPriorities(ui->cbRxIllegalPriorities->isChecked());
-    p.SetRxMergeMode(
-        ui->cbRxMergeMode->currentIndex() == static_cast<int>(Preferences::RxMergeMode::LTP) ? Preferences::RxMergeMode::LTP
-                                                                                          : Preferences::RxMergeMode::HTP);
-    p.SetRxApplySync(ui->cbRxApplySync->isChecked());
-    UniverseView::refreshMergeControls();
+    // Not with the values of a running scenario or receiver test (shown when the dialog was opened),
+    // nor under a run started meanwhile, which restores the previous ones at its end
+    if (!m_receptionLocked && !ScenarioRunner::isBusy())
+    {
+        p.SetMergeIllegalPriorities(ui->cbRxIllegalPriorities->isChecked());
+        p.SetRxMergeMode(
+            ui->cbRxMergeMode->currentIndex() == static_cast<int>(Preferences::RxMergeMode::LTP)
+                ? Preferences::RxMergeMode::LTP
+                : Preferences::RxMergeMode::HTP);
+        p.SetRxApplySync(ui->cbRxApplySync->isChecked());
+        p.SetETCDD(ui->gbETCDD->isChecked()); // Enable ETC DD?
+        p.SetPathwaySecureRxDataOnly(ui->cbPathwaySecureRxDataOnly->isChecked());
+        UniverseView::refreshMergeControls();
+    }
     p.SetAdvancedTestMode(ui->cbAdvancedTestMode->isChecked());
-
-    // Enable ETC DD?
-    p.SetETCDD(ui->gbETCDD->isChecked());
 
     // Display sources with only ETC DD?
     if (ui->cbETCDisplayDDOnlys->isChecked() != p.GetETCDisplayDDOnly())
@@ -219,7 +231,6 @@ void PreferencesDialog::on_buttonBox_accepted()
     p.SetPathwaySecureRx(ui->gbPathwaySecureRx->isChecked());
     p.SetPathwaySecureRxPassword(ui->lePathwaySecureRxPassword->text());
     p.SetPathwaySecureTxPassword(ui->lePathwaySecureTxPassword->text());
-    p.SetPathwaySecureRxDataOnly(ui->cbPathwaySecureRxDataOnly->isChecked());
     p.SetPathwaySecureRxSequenceTimeWindow(ui->sbPathwaySecureRxSequenceTimeWindow->value());
 
     switch (ui->cmbPathwayTxSequenceType->currentIndex())

@@ -401,6 +401,50 @@ TEST(ScenarioRun, SyncSkipOnlyKeepsManualFaults)
     CStreamServer::getInstance()->clearSyncFault(kAddress);
 }
 
+// The reception and transmit preferences of the user do not change the result of a scenario, and are
+// back at its end: 0xDD ignored, out-of-range priorities merged, transmit timeout of 1 s
+TEST(ScenarioRun, UserPreferencesDoNotChangeTheResult)
+{
+    auto & prefs = Preferences::Instance();
+    const auto savedTimeout = prefs.GetNumSecondsOfSacn();
+    prefs.SetETCDD(false);
+    prefs.SetMergeIllegalPriorities(true);
+    prefs.SetPathwaySecureRxDataOnly(true);
+    prefs.SetNumSecondsOfSacn(1);
+
+    const Scenario scenario = parse(QStringLiteral(R"({
+      "sources": {
+        "A": { "universe": 4395, "priority": 100, "priorityMode": "perAddress", "pap": [ { "range": [1, 512], "value": 50 } ] },
+        "B": { "universe": 4395, "priority": 80 },
+        "C": { "universe": 4395, "priority": 220 }
+      },
+      "steps": [
+        { "t": 0,    "do": "start", "source": ["A", "B", "C"] },
+        { "t": 100,  "do": "levels", "source": "A", "value": 200 },
+        { "t": 100,  "do": "levels", "source": "B", "value": 40 },
+        { "t": 100,  "do": "levels", "source": "C", "value": 99 },
+        { "t": 4500, "expect": { "universe": 4395, "value": 40, "source": "B" } }
+      ]
+    })"));
+    bool busy = false;
+    const RunOutcome o = run(scenario, 1, -1, [&](ScenarioRunner & r) {
+        QObject::connect(&r, &ScenarioRunner::runStarted, [&](int) { busy = ScenarioRunner::isBusy(); });
+    });
+    ASSERT_TRUE(o.finished) << "timeout";
+    EXPECT_TRUE(o.allPassed);
+    printFailures(scenario, o);
+    EXPECT_TRUE(busy);
+    EXPECT_FALSE(ScenarioRunner::isBusy());
+
+    EXPECT_FALSE(prefs.GetETCDD());
+    EXPECT_TRUE(prefs.GetMergeIllegalPriorities());
+    EXPECT_TRUE(prefs.GetPathwaySecureRxDataOnly());
+    prefs.SetETCDD(true);
+    prefs.SetMergeIllegalPriorities(false);
+    prefs.SetPathwaySecureRxDataOnly(false);
+    prefs.SetNumSecondsOfSacn(static_cast<int>(savedTimeout));
+}
+
 TEST(ScenarioFormat, SyncFaultActions)
 {
     const Scenario s = parse(QStringLiteral(R"({

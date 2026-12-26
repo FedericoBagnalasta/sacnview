@@ -21,6 +21,7 @@
 #include "mdimainwindow.h"
 #include "preferences.h"
 #include "sacnlistener.h"
+#include "scenariorunner.h"
 #include "streamingacn.h"
 #include "ui_universeview.h"
 
@@ -135,6 +136,10 @@ void UniverseView::showMergeSettings()
     const QSignalBlocker blockSync(m_cbApplySync);
     m_cbMergeMode->setCurrentIndex(m_cbMergeMode->findData(static_cast<int>(Preferences::Instance().GetRxMergeMode())));
     m_cbApplySync->setChecked(Preferences::Instance().GetRxApplySync());
+    // A scenario or receiver test sets them for its run and restores them at its end
+    const bool editable = !ScenarioRunner::isBusy();
+    m_cbMergeMode->setEnabled(editable);
+    m_cbApplySync->setEnabled(editable);
 }
 
 void UniverseView::refreshMergeControls()

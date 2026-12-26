@@ -14,6 +14,7 @@
 #include "receivertestwindow.h"
 
 #include "sacnsender.h"
+#include "universeview.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -37,7 +38,6 @@
 #include <QSplitter>
 #include <QTextStream>
 #include <QTime>
-#include <QTimer>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 
@@ -232,6 +232,8 @@ ReceiverTestWindow::ReceiverTestWindow(QWidget * parent) : QWidget(parent)
     CStreamServer::getInstance();
     m_thread.setObjectName(QStringLiteral("Receiver test runner"));
     m_thread.start(QThread::TimeCriticalPriority);
+    m_nextTimer.setSingleShot(true);
+    connect(&m_nextTimer, &QTimer::timeout, this, &ReceiverTestWindow::startNext);
 
     hidePanel();
     updateControls();
@@ -253,6 +255,7 @@ void ReceiverTestWindow::releaseRunner()
     m_runner = nullptr;
     // Stopped and deleted in its own thread (its senders and timers live there)
     QMetaObject::invokeMethod(runner, [runner]() { delete runner; }, Qt::BlockingQueuedConnection);
+    UniverseView::refreshMergeControls(); // the reception settings are the user's again
 }
 
 void ReceiverTestWindow::log(const QString & text)
@@ -618,13 +621,14 @@ void ReceiverTestWindow::runCurrent()
     m_lblQuestion->setText(tr("Running \"%1\": the questions appear here.").arg(scenario.name));
     log(tr("Test %1 of %2: %3").arg(m_pos + 1).arg(m_queue.size()).arg(scenario.name));
     QMetaObject::invokeMethod(runner, "start", Qt::BlockingQueuedConnection);
+    UniverseView::refreshMergeControls(); // the settings of the test, not editable while it runs
 }
 
 void ReceiverTestWindow::advance()
 {
     ++m_pos;
     // A short pause: the receivers drop the sources of the previous test (Stream_Terminated)
-    QTimer::singleShot(500, this, &ReceiverTestWindow::startNext);
+    m_nextTimer.start(500);
 }
 
 void ReceiverTestWindow::answer(int verdict)
@@ -729,6 +733,7 @@ void ReceiverTestWindow::finishAll(bool stopped)
 {
     m_finishedAt = QDateTime::currentDateTime();
     m_running = false;
+    m_nextTimer.stop(); // stopped between two tests: not in the next execution
     m_pending = Pending::None;
     releaseRunner();
     hidePanel();

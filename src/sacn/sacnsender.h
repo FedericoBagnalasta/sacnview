@@ -236,6 +236,8 @@ public slots:
      * @param maximum - maximum FPS
      */
     void setSendFrequency(float minimum, float maximum);
+    // false: the transmit timeout of the Preferences does not stop this source (from the next start)
+    void setTransmitTimeoutEnabled(bool enabled) { m_transmitTimeoutEnabled = enabled; }
     std::pair<float, float> getBackgrounRefreshFrequency() const { return std::pair(m_minSendFreq, m_maxSendFreq); }
 
 signals:
@@ -343,6 +345,7 @@ private:
     StreamingACNProtocolVersion m_version;
     // Timer to shutdown after timeout
     QTimer * m_checkTimeoutTimer;
+    bool m_transmitTimeoutEnabled = true;
     // Synchronization Address
     quint16 m_synchronization;
     // Force_Synchronization option bit

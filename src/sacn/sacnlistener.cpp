@@ -431,6 +431,9 @@ void sACNListener::processDatagram(
             ps->priority_wait.SetInterval(std::chrono::milliseconds(WAIT_PRIORITY));
             ps->ltp_new = true;
             ps->terminated = false;
+            // The levels it had before are not its levels any more: with no slots it stays out of the
+            // merge until its first accepted 0x00 packet (its packets wait for the 0xDD, see below)
+            ps->slot_count = 0;
         }
 
         if (streamTerminated)

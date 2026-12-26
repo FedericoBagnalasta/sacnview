@@ -62,6 +62,7 @@ transmitwindow::transmitwindow(int universe, QWidget * parent)
     ui->sbPriority->setMaximum(Preferences::GetTxMaxUiPriority());
     ui->sbPriority->setValue(DEFAULT_SACN_PRIORITY);
     ui->sbPriority->setWrapping(true);
+    ui->sbPriority->setKeyboardTracking(false); // sent live: the typed value when complete, not each digit
 
     ui->sbSyncUniverse->setMinimum(MIN_SACN_UNIVERSE);
     ui->sbSyncUniverse->setMaximum(MAX_SACN_UNIVERSE);
@@ -342,6 +343,7 @@ void transmitwindow::setupAdvancedPap()
     sbPapSlots->setRange(0, MAX_DMX_ADDRESS);
     sbPapSlots->setSpecialValueText(tr("as 0x00"));
     sbPapSlots->setValue(m_sender->papSlotCount());
+    sbPapSlots->setKeyboardTracking(false); // each change restarts the 0xDD stream
     sbPapSlots->setToolTip(tr("Slot count of the 0xDD packets, different from the 0x00 slot count"));
     form->addRow(tr("0xDD slot count"), sbPapSlots);
 
@@ -351,6 +353,7 @@ void transmitwindow::setupAdvancedPap()
     sbPapRate->setSuffix(tr(" Hz"));
     sbPapRate->setSpecialValueText(tr("default"));
     sbPapRate->setValue(m_sender->papRate());
+    sbPapRate->setKeyboardTracking(false);
     sbPapRate->setToolTip(tr("Keep-alive rate of the 0xDD packets (changes are sent at once anyway)"));
     form->addRow(tr("0xDD keep-alive rate"), sbPapRate);
 
@@ -403,6 +406,8 @@ void transmitwindow::setupSourceFaults()
     grid->addWidget(new QLabel(tr("Terminate, resume after"), m_gbSourceFaults), 1, 0);
     grid->addWidget(sbGap, 1, 1);
     grid->addWidget(btnTerminate, 1, 2);
+    btnTerminate->setDisabled(ui->rbDraft->isChecked()); // no Stream_Terminated in draft sACN
+    connect(ui->rbDraft, &QRadioButton::toggled, btnTerminate, &QPushButton::setDisabled);
 
     // R5.5 sequence anomalies (order of CStreamServer::SequenceFault, without None)
     auto * cbSequence = new QComboBox(m_gbSourceFaults);
@@ -669,12 +674,15 @@ void transmitwindow::on_btnStart_pressed()
         // packets already carry them
         m_sender->setPerChannelPriorities(m_perAddressPriorities.data());
 
-        // The levels in the first packet: started first, it went out with all 0
-        m_sender->startSending(
-            ui->cbBlind->isChecked(),
-            QByteArray(
+        // The levels in the first packet: started first, it went out with all 0. Only for the tabs
+        // that send m_levels: the others (Channel Check, Effects) start from 0 and set their own
+        const int tab = ui->tabWidget->currentIndex();
+        QByteArray levels;
+        if (tab == tabSliders || tab == tabGrid)
+            levels = QByteArray(
                 reinterpret_cast<const char *>(m_levels.data()),
-                static_cast<int>(std::min(m_levels.size(), static_cast<size_t>(m_slotCount) - 1))));
+                static_cast<int>(std::min(m_levels.size(), static_cast<size_t>(m_slotCount) - 1)));
+        m_sender->startSending(ui->cbBlind->isChecked(), levels);
 
         setUniverseOptsEnabled(false);
         m_sender->setPerChannelPriorities(m_perAddressPriorities.data());

@@ -53,6 +53,7 @@ private:
     QList<QNetworkInterface> m_interfaceList;
     TranslationDialog * m_translation;
     QHash<int, QKeySequenceEdit *> m_shortcutEdits;
+    bool m_receptionLocked = false; // opened while a scenario or receiver test was running
 };
 
 #endif // PREFERENCESDIALOG_H

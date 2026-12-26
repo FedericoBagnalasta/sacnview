@@ -143,7 +143,7 @@ void sACNSentUniverse::startSending(bool preview, const QByteArray & levels)
     m_isSending = true;
 
     int seconds = Preferences::Instance().GetNumSecondsOfSacn();
-    if (seconds > 0)
+    if (seconds > 0 && m_transmitTimeoutEnabled)
     {
         if (!m_checkTimeoutTimer)
         {
@@ -386,7 +386,8 @@ void sACNSentUniverse::pause(int ms)
 
 void sACNSentUniverse::terminateAndResume(int gapMs)
 {
-    if (!m_isSending) return;
+    // Draft sACN has no Stream_Terminated: nothing to do, and the suspensions stay as they are
+    if (!m_isSending || m_version == sACNProtocolDraft) return;
     if (m_dmxStartTimer) m_dmxStartTimer->stop();
     m_dmxSuspended = false;
     m_papSuspended = false;
@@ -436,6 +437,7 @@ void sACNSentUniverse::createPriorityUniverse()
         unicastAddress,
         m_version);
 
+    if (m_priorityActive) CStreamServer::getInstance()->setSecurePassword(m_priorityHandle, m_password);
     // Fill the buffer before the first packet goes out (it would otherwise carry all zeros,
     // i.e. "do not use this source", for one packet)
     if (m_priorityActive && m_papSuspended) CStreamServer::getInstance()->setUniverseSuspended(m_priorityHandle, true);
@@ -569,7 +571,11 @@ void sACNSentUniverse::setSecurePassword(const QString & password)
 {
     if (m_password == password) return;
     m_password = password;
-    if (m_isSending) CStreamServer::getInstance()->setSecurePassword(m_handle, m_password); // used from the next packet
+    if (m_isSending) // used from the next packet, on both streams
+    {
+        CStreamServer::getInstance()->setSecurePassword(m_handle, m_password);
+        if (m_priorityActive) CStreamServer::getInstance()->setSecurePassword(m_priorityHandle, m_password);
+    }
 
     emit passwordChange();
 }
@@ -1067,6 +1073,7 @@ bool CStreamServer::CreateUniverse(
     m_multiverse[handle].num_suppress_remaining = 0; // repeats left by the previous stream
     setSendFrequency(handle, minimum_send_rate, maximum_send_rate);
     m_multiverse[handle].version = version;
+    m_multiverse[handle].password = QString(); // set by the source after the creation
     m_multiverse[handle].cid = source_cid;
 
     // Universe Synchronization is only supported by ratified E1.31 (not Draft, not Pathway Secure).

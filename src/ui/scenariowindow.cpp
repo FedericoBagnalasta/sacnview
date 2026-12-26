@@ -18,6 +18,7 @@
 #include "sacnsender.h"
 #include "testsuite.h"
 #include "transmitwindow.h"
+#include "universeview.h"
 
 #include <QDateTime>
 #include <QDir>
@@ -79,6 +80,7 @@ void ScenarioWindow::releaseRunner()
     m_runner = nullptr;
     // Stopped and deleted in its own thread (its senders and timers live there)
     QMetaObject::invokeMethod(runner, [runner]() { delete runner; }, Qt::BlockingQueuedConnection);
+    UniverseView::refreshMergeControls();
 }
 
 void ScenarioWindow::log(const QString & text)
@@ -257,6 +259,7 @@ void ScenarioWindow::on_btnStart_clicked()
 
     log(tr("Start: %1 run(s)").arg(ui->sbRuns->value()));
     QMetaObject::invokeMethod(runner, "start", Qt::BlockingQueuedConnection);
+    UniverseView::refreshMergeControls(); // the settings of the scenario, not editable while it runs
     updateControls();
 }
 
@@ -321,6 +324,7 @@ void ScenarioWindow::onRunFinished(int run, bool passed)
 
 void ScenarioWindow::onFinished(bool allPassed, bool aborted)
 {
+    UniverseView::refreshMergeControls(); // the reception settings are the user's again
     if (m_runner)
     {
         m_lastReport = m_runner->resultsCsv();

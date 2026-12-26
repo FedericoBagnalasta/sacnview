@@ -648,6 +648,33 @@ TEST_F(ReceiverMerge, LtpTerminatedSourceReturnsAsNew)
     EXPECT_EQ(QStringLiteral("A"), winner(1));
 }
 
+// A source that comes back waits for its 0xDD (1.5 s): until its first accepted 0x00 packet it stays
+// out of the merge, and the levels of its previous transmission do not come back
+TEST_F(ReceiverMerge, ReturningSourceDoesNotBringBackOldLevels)
+{
+    TestSource a(listener(), "A", 100), b(listener(), "B", 100);
+    a.send(flat(255));
+    b.send(flat(10));
+    EXPECT_EQ(255, level(1));
+
+    a.terminate();
+    EXPECT_EQ(10, level(1));
+
+    a.send(flat(0)); // back, not accepted yet
+    EXPECT_TRUE(source(a)->src_valid);
+    b.setLevel(1, 20); // merges address 1 again
+    EXPECT_EQ(20, level(1)) << "old level of A";
+    EXPECT_EQ(QStringLiteral("B"), winner(1));
+    fullMerge();
+    EXPECT_EQ(10, level(2)) << "old level of A";
+
+    wait(1600);
+    b.keepAlive();
+    a.send(flat(30)); // accepted
+    EXPECT_EQ(30, level(1));
+    EXPECT_EQ(QStringLiteral("A"), winner(1));
+}
+
 // No hold last look: a source that stops sending is lost at the data loss timeout (2.5 s)
 TEST_F(ReceiverMerge, SourceLostAtDataLossTimeout)
 {

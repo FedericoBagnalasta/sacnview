@@ -36,6 +36,7 @@
 #include "preferences.h"
 #include "sacn/sacnsender.h"
 #include "sacn/sacnsyncmaster.h"
+#include "sacn/securesacn.h"
 #include "sacn/streamcommon.h"
 
 namespace
@@ -1340,6 +1341,61 @@ TEST_F(SenderPackets, TerminateAndResume)
     EXPECT_TRUE(between(dataOf(s, STARTCODE_PRIORITY), tTerminate + kSettleMs, tTerminate + 750).empty()) << "0xDD during the gap";
     EXPECT_FALSE(between(dataOf(s, STARTCODE_PRIORITY), tTerminate + 750, m_capture->now()).empty()) << "0xDD not resumed";
     EXPECT_TRUE(s.isSending());
+}
+
+// Draft sACN has no Stream_Terminated: terminateAndResume() does nothing, the suspensions stay
+TEST_F(SenderPackets, TerminateAndResumeIgnoredInDraft)
+{
+    auto & s = makeSource(3703);
+    s.setProtocolVersion(sACNProtocolDraft);
+    s.startSending();
+    s.setDmxSuspended(true);
+    s.terminateAndResume(100);
+    EXPECT_TRUE(s.isDmxSuspended()) << "shown as resumed, but the stream is still suspended";
+    EXPECT_TRUE(s.isSending());
+}
+
+// Pathway Secure in per-address mode: the 0xDD packets are signed with the password of the source,
+// as the 0x00 ones, also after a password change while sending
+TEST_F(SenderPackets, SecurePasswordOnBothStreams)
+{
+    const QHostAddress address(QStringLiteral("127.0.0.4"));
+    QUdpSocket socket;
+    if (!socket.bind(address, STREAM_IP_PORT, QUdpSocket::ShareAddress | QUdpSocket::ReuseAddressHint))
+        GTEST_SKIP() << "cannot bind 127.0.0.4";
+
+    // Password fingerprints (start of the postamble) seen for each start code
+    std::map<quint8, std::set<QByteArray>> seen;
+    const auto collect = [&](int ms) {
+        seen.clear();
+        m_capture->pump(ms);
+        while (socket.hasPendingDatagrams())
+        {
+            const QByteArray d = socket.receiveDatagram().data();
+            constexpr int kPostamble = static_cast<int>(PathwaySecure::RootLayer::POSTAMBLE_SIZE);
+            if (d.size() < STREAM_HEADER_SIZE + kPostamble) continue;
+            seen[static_cast<quint8>(d[STREAM_HEADER_SIZE - 1])].insert(d.mid(d.size() - kPostamble, 4));
+        }
+    };
+
+    auto & s = makeSource(3704, NOT_SYNCHRONIZED_VALUE, address);
+    s.setProtocolVersion(sACNProtocolPathwaySecure);
+    s.setSecurePassword(QStringLiteral("abc"));
+    auto pap = papPattern(150, 50);
+    s.setPerChannelPriorities(pap.data());
+    s.setPriorityMode(PriorityMode::PER_ADDRESS);
+    s.startSending();
+    collect(1500);
+    ASSERT_EQ(1u, seen[STARTCODE_DMX].size());
+    EXPECT_EQ(seen[STARTCODE_DMX], seen[STARTCODE_PRIORITY]) << "0xDD signed with another password";
+    const auto first = seen[STARTCODE_DMX];
+
+    s.setSecurePassword(QStringLiteral("other"));
+    collect(100); // packets around the change
+    collect(1500);
+    ASSERT_EQ(1u, seen[STARTCODE_DMX].size());
+    EXPECT_NE(first, seen[STARTCODE_DMX]);
+    EXPECT_EQ(seen[STARTCODE_DMX], seen[STARTCODE_PRIORITY]) << "0xDD still signed with the old password";
 }
 
 // R5.5: the 0x00 packets of a source while its levels change every 60 ms (each change also

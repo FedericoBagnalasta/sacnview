@@ -138,7 +138,7 @@ Stesso comportamento, meno codice e meno lavoro nel ciclo di trasmissione:
 
 Non fatte (cambierebbero il comportamento o richiederebbero una ristrutturazione più ampia): una
 copia dei livelli dentro `sACNSentUniverse` al posto di `m_restartLevels`; azzerare i livelli di una
-sorgente persa per timeout (tocca le regole del ricevitore); tenere lo stesso flusso del sync master
+sorgente persa per timeout (fatto poi con la terza code review, più sotto); tenere lo stesso flusso del sync master
 tra stop e start; un segnale di cambio delle Preferenze al posto di
 `UniverseView::refreshMergeControls()`.
 
@@ -151,3 +151,34 @@ La code review dopo la semplificazione ha trovato due problemi, corretti nello s
 
 Test: `StartWithLevelsFirstPacket` e `QuickRestartPerSourceAfterPerAddress`
 (`tests/test_sender_packets.cpp`).
+
+## Terza code review
+
+Code review del branch del 26 dicembre 2026: nove problemi, tutti corretti. Le regole del ricevitore di
+riferimento non cambiano.
+
+| Problema | Correzione | File |
+|---|---|---|
+| **Livelli vecchi nel merge**: una sorgente persa (Stream_Terminated o timeout) che ripartiva contava subito come valida, ma i suoi pacchetti aspettano lo 0xDD per 1,5 s: in quel tempo un cambio di un'altra sorgente riportava nel merge i livelli della trasmissione precedente | Al ritorno la sorgente ha 0 slot: resta fuori dal merge fino al suo primo pacchetto 0x00 accettato | `src/sacn/sacnlistener.cpp` |
+| **Valori inviati a ogni cifra** durante la trasmissione: priorità (scrivendo 150 uscivano 1, 15 e 150), slot e frequenza dello 0xDD, indirizzo e frequenza del sync master | Il valore si applica a casella completata (`setKeyboardTracking(false)`) | `src/ui/transmitwindow.cpp`, `src/ui/syncfaultwindow.cpp` |
+| **Preferenze di ricezione negli scenari**: 0xDD ignorato, priorità fuori range unite o "solo dati sicuri" facevano fallire test corretti | Il runner imposta anche queste ai valori di riferimento (0xDD usato, fuori range scartate, dati non sicuri ammessi) e alla fine ripristina quelle dell'utente | `src/scenario/scenariorunner.*` |
+| **Timeout di trasmissione negli scenari**: fermava le sorgenti a metà prova, senza avviso | Le sorgenti degli scenari lo ignorano (`setTransmitTimeoutEnabled(false)`) | `src/scenario/scenariorunner.cpp`, `src/sacn/sacnsender.*` |
+| **Receiver Test, Stop e Start entro mezzo secondo** tra due test: il timer della vecchia esecuzione interrompeva la nuova | Un solo timer della finestra (`m_nextTimer`), fermato a fine esecuzione | `src/ui/receivertestwindow.*` |
+| **Merge e Apply sync durante uno scenario**: la Universe View mostrava valori sbagliati e le modifiche si perdevano | Le viste mostrano le impostazioni in uso e i controlli, anche nelle Preferenze, sono disattivati fino alla fine (`ScenarioRunner::isBusy()`) | `src/ui/universeview.cpp`, `src/ui/preferencesdialog.*`, `src/ui/scenariowindow.cpp` |
+| **Terminate & Resume con sACN draft**: non terminava niente ma toglieva la spunta delle sospensioni, ancora attive | In draft non fa nulla (non esiste Stream_Terminated) e il pulsante è disattivato | `src/sacn/sacnsender.cpp`, `src/ui/transmitwindow.cpp` |
+| **Start da Channel Check o Effects**: il primo pacchetto poteva portare i livelli della scheda Sliders (introdotto con i livelli del primo pacchetto) | I livelli passano a `startSending()` solo dalle schede Sliders e Grid; dalle altre si parte da 0 | `src/ui/transmitwindow.cpp` |
+| **Pathway Secure in Per-Address** (difetto precedente): i pacchetti 0xDD non erano firmati con la password della sorgente | Password impostata su entrambi i flussi, anche a trasmissione in corso; azzerata in `CreateUniverse()` | `src/sacn/sacnsender.cpp` |
+
+Corretto anche un difetto vicino: nelle Preferenze la casella delle priorità fuori range non veniva
+caricata, quindi ogni OK la disattivava.
+
+Test nuovi (falliscono tutti senza le correzioni): `ReceiverMerge.ReturningSourceDoesNotBringBackOldLevels`,
+`ScenarioRun.UserPreferencesDoNotChangeTheResult` (preferenze e timeout),
+`SenderPackets.TerminateAndResumeIgnoredInDraft`, `SenderPackets.SecurePasswordOnBothStreams`.
+
+Limiti:
+
+- Le correzioni nelle finestre (caselle, Receiver Test, controlli disattivati, primo pacchetto da Channel
+  Check) sono compilate ma non hanno test automatici.
+- Se uno scenario parte mentre le Preferenze sono aperte, all'OK le impostazioni di ricezione cambiate in
+  quella finestra non vengono applicate.

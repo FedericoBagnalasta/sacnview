@@ -73,6 +73,8 @@ Decise il 2 dicembre 2026, come nel ricevitore in prova.
   subito (da R2.8): se riparte con lo stesso CID è una sorgente nuova (in LTP il cambio più
   recente, non sincronizzata fino al primo sync), anche dopo pochi millisecondi. Torna solo con un
   pacchetto 0x00: uno 0xDD arrivato dopo la terminazione non la riporta nel merge.
+  Una sorgente che torna entra nel merge solo dal primo pacchetto 0x00 accettato (dopo l'attesa dello
+  0xDD, 1,5 s): i livelli della trasmissione precedente non rientrano mai.
 - **I dati Preview non entrano mai nel merge.** La sorgente resta visibile nella lista se è attiva
   "Show Blind/Visualizer sources (never merged)" nelle Preferenze; una sorgente che esce da
   Preview è nuova per l'LTP.

@@ -109,9 +109,11 @@ SyncFaultWindow::SyncFaultWindow(QWidget * parent) : QWidget(parent), m_master(n
     auto * masterForm = new QFormLayout(gbMaster);
     m_sbMasterAddress = new QSpinBox(gbMaster);
     m_sbMasterAddress->setRange(1, kMaxUniverse);
+    m_sbMasterAddress->setKeyboardTracking(false); // sent live: no sync packets on partial addresses
     masterForm->addRow(tr("Sync address"), m_sbMasterAddress);
     m_sbMasterRate = new QDoubleSpinBox(gbMaster);
     m_sbMasterRate->setRange(0.1, 1000);
+    m_sbMasterRate->setKeyboardTracking(false);
     m_sbMasterRate->setDecimals(1);
     m_sbMasterRate->setValue(30);
     m_sbMasterRate->setSuffix(tr(" Hz"));
